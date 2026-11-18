@@ -15,7 +15,7 @@ function total(s: { category_1: number | null; category_2: number | null; catego
 function fmt(n: number) { return n.toFixed(2); }
 
 export default function Dashboard({ actor, projects, own, summary, progress, locked }: Props) {
-  const [tab, setTab] = useState<Tab>("judge");
+  const [tab, setTab] = useState<Tab>(actor.role === "admin" ? "report" : "judge");
   const [selected, setSelected] = useState(projects[0]?.id || "");
   const [scores, setScores] = useState<Record<string, [string, string, string]>>(() => Object.fromEntries(own.map(s => [s.project_id, [String(s.category_1), String(s.category_2), String(s.category_3)]])));
   const [saved, setSaved] = useState<string[]>(own.map(s => s.project_id));
@@ -37,7 +37,7 @@ export default function Dashboard({ actor, projects, own, summary, progress, loc
   const values = scores[selected] || ["", "", ""];
   const currentTotal = values.reduce((sum, v) => sum + (Number(v) || 0), 0);
   const completed = saved.length;
-  const allFinished = progress.filter(j => j.completed >= projects.length).length;
+  const allFinished = progress.filter(j => j.role === "judge" && j.completed >= projects.length).length;
   async function request(endpoint: string, body: Record<string, unknown>) {
     setBusy(true);
     setNotice(null);
@@ -75,7 +75,7 @@ export default function Dashboard({ actor, projects, own, summary, progress, loc
       <div className="side-brand"><div className="brand-icon"><Trophy size={21}/></div><div>ST-COMPET<small>JUDGING SYSTEM</small></div></div>
       <div className="side-label">WORKSPACE</div>
       <nav className="side-nav">
-        <button className={tab==="judge"?"active":""} onClick={()=>setTab("judge")}><ClipboardPenLine size={18}/> ลงคะแนน <span className="side-count">{completed}/{projects.length}</span></button>
+        {actor.role==="judge"&&<button className={tab==="judge"?"active":""} onClick={()=>setTab("judge")}><ClipboardPenLine size={18}/> ลงคะแนน <span className="side-count">{completed}/{projects.length}</span></button>}
         <button className={tab==="report"?"active":""} onClick={()=>setTab("report")}><BarChart3 size={18}/> สรุปคะแนน</button>
         {actor.role==="admin"&&<button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}><Settings2 size={18}/> จัดการระบบ</button>}
       </nav>
@@ -87,10 +87,10 @@ export default function Dashboard({ actor, projects, own, summary, progress, loc
 
     <main className="main-content">
       <header className="topbar screen-only"><div className="mobile-brand"><Trophy size={20}/> ST-COMPET</div><div className="top-title">ระบบจัดการคะแนนการแข่งขัน</div><div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:<span className="live-dot"/>}{isLocked?"ปิดรับคะแนนแล้ว":"เปิดรับคะแนน"}</div></header>
-      <div className="mobile-tabs screen-only"><button className={tab==="judge"?"active":""} onClick={()=>setTab("judge")}>ลงคะแนน</button><button className={tab==="report"?"active":""} onClick={()=>setTab("report")}>สรุปคะแนน</button>{actor.role==="admin"&&<button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>จัดการ</button>}</div>
+      <div className="mobile-tabs screen-only">{actor.role==="judge"&&<button className={tab==="judge"?"active":""} onClick={()=>setTab("judge")}>ลงคะแนน</button>}<button className={tab==="report"?"active":""} onClick={()=>setTab("report")}>สรุปคะแนน</button>{actor.role==="admin"&&<button className={tab==="admin"?"active":""} onClick={()=>setTab("admin")}>จัดการ</button>}</div>
       <div className="content">
         {notice&&<div className={"notice screen-only "+(notice.bad?"notice-bad":"notice-ok")} role="status">{notice.bad?<AlertCircle size={18}/>:<CheckCircle2 size={18}/>} {notice.text}<button onClick={()=>setNotice(null)}>×</button></div>}
-        {tab==="judge"&&<>
+        {tab==="judge"&&actor.role==="judge"&&<>
           <div className="page-heading"><div><span className="eyebrow">JUDGING PANEL</span><h1>ลงคะแนนผลงาน</h1><p>กรอกคะแนนแต่ละหัวข้อ และกลับมาแก้ไขได้ทุกเมื่อก่อนปิดรับคะแนน</p></div></div>
           <div className="stats-grid">
             <div className="stat"><div className="stat-icon blue"><ClipboardPenLine size={20}/></div><span>ผลงานทั้งหมด</span><strong>{projects.length}<small> ผลงาน</small></strong></div>
@@ -123,7 +123,7 @@ export default function Dashboard({ actor, projects, own, summary, progress, loc
 
         {tab==="admin"&&actor.role==="admin"&&<>
           <div className="page-heading"><div><span className="eyebrow">ADMINISTRATION</span><h1>จัดการระบบ</h1><p>เพิ่มผลงานและกรรมการ พร้อมควบคุมสถานะการลงคะแนน</p></div></div>
-          <section className="panel admin-section"><div className="admin-section-title"><div><h2>สถานะการลงคะแนน</h2><p>เมื่อปิดรับคะแนน กรรมการทุกคนจะไม่สามารถส่งหรือแก้คะแนนได้</p></div><button disabled={busy} className={"btn "+(isLocked?"primary":"outline")} onClick={()=>adminAction({action:"lock",locked:!isLocked})}>{isLocked?<Unlock size={17}/>:<Lock size={17}/>} {isLocked?"เปิดรับคะแนนอีกครั้ง":"ปิดรับคะแนน"}</button></div><div className="admin-stats"><span>กรรมการให้ครบแล้ว <b>{allFinished}/{progress.length}</b></span><span>ผลงานทั้งหมด <b>{projects.length}</b></span></div></section>
+          <section className="panel admin-section"><div className="admin-section-title"><div><h2>สถานะการลงคะแนน</h2><p>เมื่อปิดรับคะแนน กรรมการทุกคนจะไม่สามารถส่งหรือแก้คะแนนได้</p></div><button disabled={busy} className={"btn "+(isLocked?"primary":"outline")} onClick={()=>adminAction({action:"lock",locked:!isLocked})}>{isLocked?<Unlock size={17}/>:<Lock size={17}/>} {isLocked?"เปิดรับคะแนนอีกครั้ง":"ปิดรับคะแนน"}</button></div><div className="admin-stats"><span>กรรมการให้ครบแล้ว <b>{allFinished}/{progress.filter(j => j.role === "judge").length}</b></span><span>ผลงานทั้งหมด <b>{projects.length}</b></span></div></section>
           <div className="admin-grid"><section className="panel admin-section"><div className="admin-section-title"><div><h2>จัดการผลงาน</h2><p>ใช้รหัสเดิมเพื่อแก้ไขชื่อหรือกลุ่ม</p></div></div>
             <form className="admin-form" onSubmit={e=>{e.preventDefault();adminAction({action:"project",...projectForm});}}><label>รหัสผลงาน<input required placeholder="เช่น A12" value={projectForm.id} onChange={e=>setProjectForm(x=>({...x,id:e.target.value}))}/></label><label>ชื่อผลงาน<input required placeholder="ชื่อผลงาน" value={projectForm.name} onChange={e=>setProjectForm(x=>({...x,name:e.target.value}))}/></label><label>กลุ่มผลงาน<input required placeholder="เช่น กลุ่มมัธยม" value={projectForm.group} onChange={e=>setProjectForm(x=>({...x,group:e.target.value}))}/></label><button disabled={busy} className="btn primary" type="submit"><Plus size={17}/> เพิ่ม / บันทึกผลงาน</button></form>
             <div className="admin-items">{projects.map(p=><div key={p.id}><span className="mini-code">{p.id}</span><div><strong>{p.name}</strong><small>{p.group_name}</small></div><button title="แก้ไข" onClick={()=>setProjectForm({id:p.id,name:p.name,group:p.group_name})}>แก้ไข</button><button aria-label={`ลบ ${p.name}`} className="delete-btn" onClick={()=>{if(confirm(`ลบ ${p.id} และคะแนนทั้งหมดของผลงานนี้?`))adminAction({action:"deleteProject",id:p.id});}}><Trash2 size={16}/></button></div>)}</div>

@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   if (!projects.length) return NextResponse.json({ ok: true, status: "no projects" });
   const pending = await sql`SELECT u.discord_id, COUNT(s.project_id)::int AS completed
     FROM users u LEFT JOIN scores s ON s.discord_id = u.discord_id
-    WHERE u.role IN ('judge', 'admin')
+    WHERE u.role = 'judge'
     GROUP BY u.discord_id HAVING COUNT(s.project_id) < ${projects.length}`;
   if (!pending.length) return NextResponse.json({ ok: true, status: "everyone completed" });
 

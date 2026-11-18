@@ -18,7 +18,8 @@ export default async function DashboardPage() {
     actor.role === "admin"
       ? sql`SELECT u.discord_id, u.display_name, u.role, COUNT(s.project_id)::int AS completed
              FROM users u LEFT JOIN scores s ON s.discord_id = u.discord_id
-             GROUP BY u.discord_id ORDER BY u.role, u.display_name`
+             WHERE u.role = 'judge'
+             GROUP BY u.discord_id ORDER BY u.display_name`
       : Promise.resolve([])
   ]);
   return <Dashboard actor={actor} projects={projects as Project[]} own={own as OwnScore[]}
