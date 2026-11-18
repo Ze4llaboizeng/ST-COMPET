@@ -10,7 +10,7 @@ export default async function DashboardPage() {
   if (!actor) redirect("/");
   const sql = db();
   const projects = sql.prepare("SELECT id, name, group_name FROM projects ORDER BY id").all().map(row => ({ ...row })) as unknown as Project[];
-  const own = sql.prepare(`SELECT project_id, category_1, category_2, category_3, reason
+  const own = sql.prepare(`SELECT project_id, category_1, category_2, category_3, reason, sub_scores
     FROM scores WHERE username = ?`).all(actor.username).map(row => ({ ...row })) as unknown as OwnScore[];
   const summary = sql.prepare(`SELECT project_id,
     ROUND(AVG(category_1), 2) AS category_1,
