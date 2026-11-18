@@ -47,7 +47,7 @@ export const authOptions: NextAuthOptions = {
 
 export async function getActor() {
   const session = await getServerSession(authOptions);
-  const username = (session?.user as (typeof session.user & { username?: string }) | undefined)?.username;
+  const username = (session?.user as { username?: string } | undefined)?.username;
   if (!username) return null;
   const rows = await db()`SELECT username, display_name, role FROM users WHERE username = ${username}`;
   if (!rows.length) return null;
