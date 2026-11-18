@@ -3,7 +3,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-USERNAME="\${1:-zeallll}"
+USERNAME="${1:-zeallll}"
 if [[ ! "$USERNAME" =~ ^[a-z0-9_-]{2,40}$ ]]; then
   echo 'ชื่อผู้ใช้ไม่ถูกต้อง (ใช้ตัวพิมพ์เล็ก เช่น zeallll)' >&2
   exit 1
@@ -29,7 +29,7 @@ if [[ "$PASSWORD" != "$CONFIRM" ]]; then
   echo 'รหัสผ่านสองครั้งไม่ตรงกัน ไม่ได้เปลี่ยนแปลงข้อมูล' >&2
   exit 1
 fi
-if [[ \${#PASSWORD} -lt 12 || \${#PASSWORD} -gt 128 ]]; then
+if [[ ${#PASSWORD} -lt 12 || ${#PASSWORD} -gt 128 ]]; then
   echo 'รหัสผ่านต้องมีความยาว 12–128 ตัวอักษร' >&2
   exit 1
 fi
