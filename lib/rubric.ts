@@ -46,7 +46,7 @@ export function isValidSubScores(value: unknown): value is SubScores {
   return Array.isArray(value) && value.length === RUBRIC.length &&
     RUBRIC.every((group, i) =>
       Array.isArray(value[i]) && value[i].length === group.criteria.length &&
-      value[i].every((n: unknown) => Number.isInteger(n) && n >= 0 && n <= MAX_CRITERION_SCORE)
+      value[i].every((n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= MAX_CRITERION_SCORE)
     );
 }
 
