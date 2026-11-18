@@ -16,13 +16,14 @@ export async function POST(req: Request) {
         const name = String(body.name || "").trim();
         const group = String(body.group || "ทั่วไป").trim();
         if (!/^[A-Z0-9_-]{1,20}$/.test(id) || !name || name.length > 120 || group.length > 80 || !group) throw new Error("ข้อมูลผลงานไม่ถูกต้อง");
-        await sql`INSERT INTO projects (id, name, group_name) VALUES (${id}, ${name}, ${group})
-          ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, group_name = EXCLUDED.group_name`;
+        sql.prepare(`INSERT INTO projects (id, name, group_name) VALUES (?, ?, ?)
+          ON CONFLICT (id) DO UPDATE SET name = excluded.name, group_name = excluded.group_name`)
+          .run(id, name, group);
         break;
       }
       case "deleteProject": {
         const id = String(body.id || "");
-        await sql`DELETE FROM projects WHERE id = ${id}`;
+        sql.prepare("DELETE FROM projects WHERE id = ?").run(id);
         break;
       }
       case "addJudge": {
@@ -32,27 +33,28 @@ export async function POST(req: Request) {
         if (!/^[a-z0-9_-]{2,40}$/.test(username) || !displayName || displayName.length > 80 ||
           password.length < 12 || password.length > 128) throw new Error("ระบุชื่อผู้ใช้และรหัสผ่านอย่างน้อย 12 ตัวอักษร");
         const passwordHash = hashPassword(password);
-        await sql`INSERT INTO users (username, display_name, password_hash, role)
-          VALUES (${username}, ${displayName}, ${passwordHash}, 'judge')
-          ON CONFLICT (username) DO UPDATE SET display_name = EXCLUDED.display_name,
-          password_hash = EXCLUDED.password_hash, failed_attempts = 0, locked_until = NULL
-          WHERE users.role = 'judge' OR users.username = ${actor.username}`;
+        sql.prepare(`INSERT INTO users (username, display_name, password_hash, role)
+          VALUES (?, ?, ?, 'judge')
+          ON CONFLICT (username) DO UPDATE SET display_name = excluded.display_name,
+          password_hash = excluded.password_hash, failed_attempts = 0, locked_until = NULL
+          WHERE users.role = 'judge' OR users.username = ?`)
+          .run(username, displayName, passwordHash, actor.username);
         break;
       }
       case "removeJudge": {
         const username = String(body.username || "");
-        await sql`DELETE FROM users WHERE username = ${username} AND role = 'judge'`;
+        sql.prepare("DELETE FROM users WHERE username = ? AND role = 'judge'").run(username);
         break;
       }
       case "lock": {
         if (typeof body.locked !== "boolean") throw new Error("สถานะไม่ถูกต้อง");
-        await sql`UPDATE settings SET locked = ${body.locked} WHERE id = 1`;
+        sql.prepare("UPDATE settings SET locked = ? WHERE id = 1").run(body.locked ? 1 : 0);
         break;
       }
       default: throw new Error("ไม่รู้จักคำสั่ง");
     }
     return NextResponse.json({ ok: true });
-  } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" }, { status: 400 });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "เกิดข้อผิดพลาด" }, { status: 400 });
   }
 }
