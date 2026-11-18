@@ -34,3 +34,21 @@
 .pending-callout strong{font-size:12px}.pending-callout p{font-size:12px;margin:7px 0 0}
 .account-form{display:grid;grid-template-columns:1fr 1fr;gap:10px}.account-form input{margin:0}.account-form input:nth-child(3){grid-column:span 2}.account-form button{grid-column:span 2}
 @media(max-width:760px){.today-date{font-size:10px;padding:8px}.today-board{padding:16px}.today-board-head>span{display:none}.today-judge{flex-wrap:wrap;gap:10px}.today-judge-info{flex-basis:55%}.today-count{margin-left:52px;text-align:left}.today-state{min-width:0;margin-left:auto}.login-card{padding:35px 22px}.mobile-tabs{overflow:auto;white-space:nowrap}}
+
+/* Optional scoring reasons and report display filters */
+.judge-reason{padding-top:20px}
+.judge-reason label{display:block;font-size:12px;font-weight:700;margin-bottom:10px}
+.judge-reason label span{color:#96a1b3;font-size:11px;font-weight:500}
+.judge-reason textarea{display:block;width:100%;resize:vertical;min-height:105px;border:1px solid #e4e8f0;border-radius:10px;outline:0;padding:13px;color:#263654;background:#fff;font:inherit;line-height:1.7}
+.judge-reason textarea:focus{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.judge-reason textarea:disabled{background:#f5f7fa}
+.reason-help{text-align:right;color:#9aa4b5;font-size:10px;margin-top:7px}
+.reason-filter{display:flex;align-items:center;gap:7px;border:1px solid var(--line);background:#fff;border-radius:9px;padding:0 10px;font-size:11px;color:#8993a5}
+.reason-filter select{border:0;background:transparent;color:#344360;outline:0;padding:10px 2px;max-width:150px}
+.reason-toggle{display:inline-flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px;font-size:11px;color:#54637e;white-space:nowrap;cursor:pointer}
+.reason-toggle input{accent-color:var(--blue)}
+.reason-report-cell{text-align:left!important;min-width:260px;max-width:380px;white-space:normal;vertical-align:top}
+.reason-report-cell ul{padding-left:16px;margin:0;display:grid;gap:7px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.report-reasons-col{text-align:left!important;min-width:260px}
+@media(max-width:1050px){.filter-bar{flex-wrap:wrap}.filter-count{margin-left:0}}
+@media print{.reason-report-cell{min-width:0;max-width:320px}.reason-report-cell ul{font-size:10px;gap:3px}}
