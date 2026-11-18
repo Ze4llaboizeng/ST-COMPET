@@ -1,14 +1,23 @@
-import postgres from "postgres";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, mkdirSync, chmodSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
 
-let client: ReturnType<typeof postgres> | undefined;
-export function db() {
+let client: DatabaseSync | undefined;
+
+// SQLite is an on-disk file. Only run one ST-COMPET server process against it.
+export function db(): DatabaseSync {
   if (!client) {
-    if (!process.env.DATABASE_URL) throw new Error("Missing DATABASE_URL");
-    client = postgres(process.env.DATABASE_URL, {
-      ssl: process.env.DATABASE_SSL === "false" ? false : "require",
-      max: 5,
-      idle_timeout: 20
-    });
+    const configured = process.env.SQLITE_PATH || "./data/st-compet.sqlite";
+    const path = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const connection = new DatabaseSync(path, { timeout: 5000 });
+    connection.exec("PRAGMA foreign_keys = ON;");
+    connection.exec("PRAGMA journal_mode = WAL;");
+    connection.exec("PRAGMA busy_timeout = 5000;");
+    const schema = readFileSync(resolve(process.cwd(), "db/schema.sql"), "utf8");
+    connection.exec(schema);
+    try { chmodSync(path, 0o600); } catch { /* FS may not support POSIX permissions */ }
+    client = connection;
   }
   return client;
 }
