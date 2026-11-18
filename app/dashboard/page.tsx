@@ -1,0 +1,27 @@
+import { redirect } from "next/navigation";
+import { getActor } from "@/lib/auth";
+import { db, type Project, type OwnScore, type Summary, type JudgeProgress } from "@/lib/db";
+import Dashboard from "./Dashboard";
+export const dynamic = "force-dynamic";
+export default async function DashboardPage() {
+  const actor = await getActor();
+  if (!actor) redirect("/");
+  const sql = db();
+  const [projects, own, summary, settings, progress] = await Promise.all([
+    sql`SELECT id, name, group_name FROM projects ORDER BY id`,
+    sql`SELECT project_id, category_1, category_2, category_3 FROM scores WHERE discord_id = ${actor.discordId}`,
+    sql`SELECT project_id, ROUND(AVG(category_1)::numeric, 2)::float8 AS category_1,
+        ROUND(AVG(category_2)::numeric, 2)::float8 AS category_2,
+        ROUND(AVG(category_3)::numeric, 2)::float8 AS category_3,
+        COUNT(*)::int AS judge_count FROM scores GROUP BY project_id`,
+    sql`SELECT locked FROM settings WHERE id = 1`,
+    actor.role === "admin"
+      ? sql`SELECT u.discord_id, u.display_name, u.role, COUNT(s.project_id)::int AS completed
+             FROM users u LEFT JOIN scores s ON s.discord_id = u.discord_id
+             GROUP BY u.discord_id ORDER BY u.role, u.display_name`
+      : Promise.resolve([])
+  ]);
+  return <Dashboard actor={actor} projects={projects as Project[]} own={own as OwnScore[]}
+    summary={summary as Summary[]} progress={progress as JudgeProgress[]}
+    locked={Boolean(settings[0]?.locked)} />;
+}
