@@ -9,7 +9,7 @@ export default async function DashboardPage() {
   const sql = db();
   const [projects, own, summary, settings, progress] = await Promise.all([
     sql`SELECT id, name, group_name FROM projects ORDER BY id`,
-    actor.role === "judge"
+    ["judge","admin"].includes(actor.role)
       ? sql`SELECT project_id, category_1, category_2, category_3 FROM scores WHERE username = ${actor.username}`
       : Promise.resolve([]),
     sql`SELECT project_id, ROUND(AVG(category_1)::numeric, 2)::float8 AS category_1,
@@ -25,7 +25,7 @@ export default async function DashboardPage() {
       LEFT JOIN scores s ON s.username = u.username
       LEFT JOIN score_history h ON h.username = u.username
         AND (h.changed_at AT TIME ZONE 'Asia/Bangkok')::date = (now() AT TIME ZONE 'Asia/Bangkok')::date
-      WHERE u.role = 'judge'
+      WHERE u.role IN ('judge', 'admin')
       GROUP BY u.username, u.display_name, u.role
       ORDER BY u.display_name`
   ]);

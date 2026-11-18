@@ -29,5 +29,7 @@ try {
       failed_attempts = 0, locked_until = NULL`;
     console.log("Account created/updated:", displayName, "[" + role + "]");
   }
+  const legacy = await sql`DELETE FROM users WHERE username = 'admin' AND role = 'admin' RETURNING username`;
+  if (legacy.length) console.log("Removed obsolete separate admin account");
   console.log("Finished. Delete the local credentials file from the app server after distributing passwords.");
 } finally { await sql.end(); }

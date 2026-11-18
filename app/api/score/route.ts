@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 export async function POST(req: Request) {
   try {
     const actor = await getActor();
-    if (!actor || actor.role !== "judge") return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    if (!actor || !["judge", "admin"].includes(actor.role)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     const body = await req.json();
     const projectId = String(body.projectId || "");
     const values = [body.category1, body.category2, body.category3];

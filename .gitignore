@@ -4,4 +4,3 @@ node_modules
 .env.local
 *.tsbuildinfo
 .DS_Store
-ST-COMPET-credentials.json
