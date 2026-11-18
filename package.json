@@ -2,7 +2,7 @@
   "name": "st-compet",
   "version": "0.1.0",
   "private": true,
-  "scripts": {"dev":"next dev","build":"next build","start":"next start","typecheck":"tsc --noEmit"},
+  "scripts": {"dev":"next dev","build":"next build","start":"next start","typecheck":"tsc --noEmit","seed:users":"node --env-file=.env.local scripts/seed-users.mjs ST-COMPET-credentials.json"},
   "dependencies": {
     "next": "14.2.35",
     "next-auth": "4.24.13",
