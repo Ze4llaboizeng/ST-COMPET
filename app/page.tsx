@@ -39,3 +39,4 @@ export default function Home() {
     </form>
     <small>รับชื่อผู้ใช้และรหัสผ่านได้จากผู้จัดการแข่งขัน</small>
   </div></main>;
+}
