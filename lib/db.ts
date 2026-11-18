@@ -1,0 +1,29 @@
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync, mkdirSync, chmodSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
+
+let client: DatabaseSync | undefined;
+
+// SQLite is an on-disk file. Only run one ST-COMPET server process against it.
+export function db(): DatabaseSync {
+  if (!client) {
+    const configured = process.env.SQLITE_PATH || "./data/st-compet.sqlite";
+    const path = isAbsolute(configured) ? configured : resolve(process.cwd(), configured);
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const connection = new DatabaseSync(path, { timeout: 5000 });
+    connection.exec("PRAGMA foreign_keys = ON;");
+    connection.exec("PRAGMA journal_mode = WAL;");
+    connection.exec("PRAGMA busy_timeout = 5000;");
+    const schema = readFileSync(resolve(process.cwd(), "db/schema.sql"), "utf8");
+    connection.exec(schema);
+    try { chmodSync(path, 0o600); } catch { /* FS may not support POSIX permissions */ }
+    client = connection;
+  }
+  return client;
+}
+
+export type Project = { id: string; name: string; group_name: string };
+export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string };
+export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };
+export type ReasonSummary = { project_id: string; reasons: string[] };
+export type JudgeProgress = { username: string; display_name: string; role: "admin" | "judge"; completed: number; today_count: number; last_today_at: string | null };
