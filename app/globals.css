@@ -52,3 +52,34 @@
 .report-reasons-col{text-align:left!important;min-width:260px}
 @media(max-width:1050px){.filter-bar{flex-wrap:wrap}.filter-count{margin-left:0}}
 @media print{.reason-report-cell{min-width:0;max-width:320px}.reason-report-cell ul{font-size:10px;gap:3px}}
+
+
+/* 2026 judging rubric: 3 categories, 6 scored criteria each */
+.rubric-progress{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12px;color:#7e8ba1;margin:17px 0 4px}
+.rubric-progress strong{color:#253a62;font-size:13px}
+.rubric-progress span{margin-left:auto;font-size:11px;color:#8594a9}
+.rubric-legacy-note{display:flex;align-items:flex-start;gap:10px;background:#fff8e8;border:1px solid #f2dbb5;color:#8a6323;border-radius:10px;padding:14px;margin:18px 0 4px;font-size:12px;line-height:1.7}
+.rubric-legacy-note svg{flex:0 0 auto;margin-top:2px}
+.rubric-group{border:1px solid #e7ebf4;background:#fff;border-radius:12px;margin-top:18px;overflow:hidden}
+.rubric-group-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#f7f8fd;border-bottom:1px solid #e7ebf4;padding:17px 18px}
+.rubric-group-heading div>span{font-size:10px;color:#8291a7;font-weight:700}
+.rubric-group-heading h3{font-size:15px;line-height:1.45;color:#263653;margin:4px 0 0;font-weight:750}
+.rubric-group-heading>strong{font-size:22px;color:#3647a0;white-space:nowrap}
+.rubric-group-heading>strong small{font-size:11px;color:#8a96a9;font-weight:500}
+.rubric-criteria{padding:0 15px}
+.rubric-criterion{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:13px 2px;border-bottom:1px solid #f0f2f7}
+.rubric-criterion:last-child{border-bottom:0}
+.rubric-criterion label{display:block;color:#3d4a62;line-height:1.55;font-weight:550;font-size:12px;min-width:0;max-width:calc(100% - 112px)}
+.rubric-criterion label span{font-size:10px;display:inline-block;background:#e9edfa;color:#5c70a5;padding:3px 7px;border-radius:6px;font-weight:800;margin-right:5px;white-space:nowrap}
+.rubric-criterion .score-input-wrap{gap:6px;flex:0 0 auto}
+.rubric-criterion .score-input-wrap input{width:70px;height:40px;font-size:15px}
+.rubric-criterion .score-input-wrap>span{width:24px;white-space:nowrap}
+@media(max-width:560px){
+  .rubric-group-heading{padding:14px}
+  .rubric-group-heading h3{font-size:13px}
+  .rubric-group-heading>strong{font-size:19px}
+  .rubric-criteria{padding:0 10px}
+  .rubric-criterion label{font-size:11px}
+  .rubric-criterion .score-input-wrap input{width:58px;height:38px;padding:3px}
+  .rubric-progress span{width:100%;margin-left:0}
+}
