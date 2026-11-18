@@ -14,19 +14,22 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "คะแนนแต่ละหัวข้อต้องเป็นจำนวนเต็ม 0–60" }, { status: 400 });
     }
     const [a, b, c] = values as number[];
+    const reason = body.reason === undefined ? '' : body.reason;
+    if (typeof reason !== 'string' || reason.length > 1000) return NextResponse.json({ error: 'เหตุผลต้องยาวไม่เกิน 1,000 ตัวอักษร' }, { status: 400 });
+    const cleanedReason = reason.trim();
     const sql = db();
     await sql.begin(async (tx) => {
       const settings = await tx`SELECT locked FROM settings WHERE id = 1 FOR UPDATE`;
       if (settings[0]?.locked) throw new Error("LOCKED");
       const projects = await tx`SELECT id FROM projects WHERE id = ${projectId}`;
       if (!projects.length) throw new Error("PROJECT_NOT_FOUND");
-      await tx`INSERT INTO scores (username, project_id, category_1, category_2, category_3)
-        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c})
+      await tx`INSERT INTO scores (username, project_id, category_1, category_2, category_3, reason)
+        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c}, ${cleanedReason})
         ON CONFLICT (username, project_id) DO UPDATE SET
           category_1 = EXCLUDED.category_1, category_2 = EXCLUDED.category_2,
-          category_3 = EXCLUDED.category_3, updated_at = now()`;
-      await tx`INSERT INTO score_history (username, project_id, category_1, category_2, category_3)
-        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c})`;
+          category_3 = EXCLUDED.category_3, reason = EXCLUDED.reason, updated_at = now()`;
+      await tx`INSERT INTO score_history (username, project_id, category_1, category_2, category_3, reason)
+        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c}, ${cleanedReason})`;
     });
     return NextResponse.json({ ok: true });
   } catch (error) {
