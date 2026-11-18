@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS scores (
   category_1 INTEGER NOT NULL CHECK (category_1 BETWEEN 0 AND 60),
   category_2 INTEGER NOT NULL CHECK (category_2 BETWEEN 0 AND 60),
   category_3 INTEGER NOT NULL CHECK (category_3 BETWEEN 0 AND 60),
+  reason TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (username, project_id)
 );
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS score_history (
   category_1 INTEGER NOT NULL CHECK (category_1 BETWEEN 0 AND 60),
   category_2 INTEGER NOT NULL CHECK (category_2 BETWEEN 0 AND 60),
   category_3 INTEGER NOT NULL CHECK (category_3 BETWEEN 0 AND 60),
+  reason TEXT NOT NULL DEFAULT '',
   changed_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_score_history_user_day ON score_history (username, changed_at);
