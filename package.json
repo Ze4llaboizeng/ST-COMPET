@@ -10,8 +10,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "seed:users": "node scripts/seed-users.mjs ST-COMPET-credentials.json",
-    "setup:users": "node scripts/generate-credentials.mjs && node scripts/seed-users.mjs ST-COMPET-credentials.json",
+    "seed:users": "node --env-file-if-exists=.env.local scripts/seed-users.mjs ST-COMPET-credentials.json",
+    "setup:users": "node scripts/generate-credentials.mjs && node --env-file-if-exists=.env.local scripts/seed-users.mjs ST-COMPET-credentials.json",
     "test:sqlite": "node scripts/test-sqlite.mjs"
   },
   "dependencies": {
