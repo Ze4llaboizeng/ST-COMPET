@@ -9,14 +9,14 @@ export default async function DashboardPage() {
   const actor = await getActor();
   if (!actor) redirect("/");
   const sql = db();
-  const projects = sql.prepare("SELECT id, name, group_name FROM projects ORDER BY id").all() as unknown as Project[];
+  const projects = sql.prepare("SELECT id, name, group_name FROM projects ORDER BY id").all().map(row => ({ ...row })) as unknown as Project[];
   const own = sql.prepare(`SELECT project_id, category_1, category_2, category_3, reason
-    FROM scores WHERE username = ?`).all(actor.username) as unknown as OwnScore[];
+    FROM scores WHERE username = ?`).all(actor.username).map(row => ({ ...row })) as unknown as OwnScore[];
   const summary = sql.prepare(`SELECT project_id,
     ROUND(AVG(category_1), 2) AS category_1,
     ROUND(AVG(category_2), 2) AS category_2,
     ROUND(AVG(category_3), 2) AS category_3,
-    COUNT(*) AS judge_count FROM scores GROUP BY project_id`).all() as unknown as Summary[];
+    COUNT(*) AS judge_count FROM scores GROUP BY project_id`).all().map(row => ({ ...row })) as unknown as Summary[];
   const settings = sql.prepare("SELECT locked FROM settings WHERE id = 1").get();
   const progress = sql.prepare(`SELECT u.username, u.display_name, u.role,
     (SELECT COUNT(*) FROM scores s WHERE s.username = u.username) AS completed,
@@ -25,7 +25,7 @@ export default async function DashboardPage() {
     (SELECT MAX(h.changed_at) FROM score_history h WHERE h.username = u.username
       AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS last_today_at
     FROM users u WHERE u.role IN ('judge', 'admin')
-    ORDER BY u.display_name`).all() as unknown as JudgeProgress[];
+    ORDER BY u.display_name`).all().map(row => ({ ...row })) as unknown as JudgeProgress[];
   const reasonRows = sql.prepare(`SELECT project_id, reason FROM scores
     WHERE TRIM(reason) <> '' ORDER BY project_id, RANDOM()`).all() as Array<{ project_id: string; reason: string }>;
   const groups = new Map<string, string[]>();
