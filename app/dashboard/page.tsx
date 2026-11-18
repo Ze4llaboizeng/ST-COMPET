@@ -29,7 +29,7 @@ export default async function DashboardPage() {
       GROUP BY u.username, u.display_name, u.role
       ORDER BY u.display_name`
   ]);
-  return <Dashboard actor={actor} projects={projects as Project[]} own={own as OwnScore[]}
-    summary={summary as Summary[]} progress={progress as JudgeProgress[]}
+  return <Dashboard actor={actor} projects={projects as unknown as Project[]} own={own as unknown as OwnScore[]}
+    summary={summary as unknown as Summary[]} progress={progress as unknown as JudgeProgress[]}
     locked={Boolean(settings[0]?.locked)} />;
 }
