@@ -36,7 +36,7 @@ export async function POST(req: Request) {
           VALUES (${username}, ${displayName}, ${passwordHash}, 'judge')
           ON CONFLICT (username) DO UPDATE SET display_name = EXCLUDED.display_name,
           password_hash = EXCLUDED.password_hash, failed_attempts = 0, locked_until = NULL
-          WHERE users.role = 'judge'`;
+          WHERE users.role = 'judge' OR users.username = ${actor.username}`;
         break;
       }
       case "removeJudge": {
