@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS scores (
   category_2 INTEGER NOT NULL CHECK (category_2 BETWEEN 0 AND 60),
   category_3 INTEGER NOT NULL CHECK (category_3 BETWEEN 0 AND 60),
   reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 1000),
+  sub_scores TEXT,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   PRIMARY KEY (username, project_id)
 );
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS score_history (
   category_2 INTEGER NOT NULL CHECK (category_2 BETWEEN 0 AND 60),
   category_3 INTEGER NOT NULL CHECK (category_3 BETWEEN 0 AND 60),
   reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 1000),
+  sub_scores TEXT,
   changed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
