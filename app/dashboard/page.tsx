@@ -16,18 +16,18 @@ export default async function DashboardPage() {
     ROUND(AVG(category_1), 2) AS category_1,
     ROUND(AVG(category_2), 2) AS category_2,
     ROUND(AVG(category_3), 2) AS category_3,
-    COUNT(*) AS judge_count FROM scores GROUP BY project_id`).all().map(row => ({ ...row })) as unknown as Summary[];
+    COUNT(*) AS judge_count FROM scores WHERE sub_scores IS NOT NULL GROUP BY project_id`).all().map(row => ({ ...row })) as unknown as Summary[];
   const settings = sql.prepare("SELECT locked FROM settings WHERE id = 1").get();
   const progress = sql.prepare(`SELECT u.username, u.display_name, u.role,
-    (SELECT COUNT(*) FROM scores s WHERE s.username = u.username) AS completed,
+    (SELECT COUNT(*) FROM scores s WHERE s.username = u.username AND s.sub_scores IS NOT NULL) AS completed,
     (SELECT COUNT(DISTINCT h.project_id) FROM score_history h WHERE h.username = u.username
-      AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS today_count,
+      AND h.sub_scores IS NOT NULL AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS today_count,
     (SELECT MAX(h.changed_at) FROM score_history h WHERE h.username = u.username
-      AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS last_today_at
+      AND h.sub_scores IS NOT NULL AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS last_today_at
     FROM users u WHERE u.role IN ('judge', 'admin')
     ORDER BY u.display_name`).all().map(row => ({ ...row })) as unknown as JudgeProgress[];
   const reasonRows = sql.prepare(`SELECT project_id, reason FROM scores
-    WHERE TRIM(reason) <> '' ORDER BY project_id, RANDOM()`).all() as Array<{ project_id: string; reason: string }>;
+    WHERE TRIM(reason) <> '' AND sub_scores IS NOT NULL ORDER BY project_id, RANDOM()`).all() as Array<{ project_id: string; reason: string }>;
   const groups = new Map<string, string[]>();
   for (const row of reasonRows) {
     if (!groups.has(row.project_id)) groups.set(row.project_id, []);
