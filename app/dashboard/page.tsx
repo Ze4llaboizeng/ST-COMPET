@@ -9,18 +9,25 @@ export default async function DashboardPage() {
   const sql = db();
   const [projects, own, summary, settings, progress] = await Promise.all([
     sql`SELECT id, name, group_name FROM projects ORDER BY id`,
-    sql`SELECT project_id, category_1, category_2, category_3 FROM scores WHERE discord_id = ${actor.discordId}`,
+    actor.role === "judge"
+      ? sql`SELECT project_id, category_1, category_2, category_3 FROM scores WHERE username = ${actor.username}`
+      : Promise.resolve([]),
     sql`SELECT project_id, ROUND(AVG(category_1)::numeric, 2)::float8 AS category_1,
         ROUND(AVG(category_2)::numeric, 2)::float8 AS category_2,
         ROUND(AVG(category_3)::numeric, 2)::float8 AS category_3,
         COUNT(*)::int AS judge_count FROM scores GROUP BY project_id`,
     sql`SELECT locked FROM settings WHERE id = 1`,
-    actor.role === "admin"
-      ? sql`SELECT u.discord_id, u.display_name, u.role, COUNT(s.project_id)::int AS completed
-             FROM users u LEFT JOIN scores s ON s.discord_id = u.discord_id
-             WHERE u.role = 'judge'
-             GROUP BY u.discord_id ORDER BY u.display_name`
-      : Promise.resolve([])
+    sql`SELECT u.username, u.display_name, u.role,
+      COUNT(DISTINCT s.project_id)::int AS completed,
+      COUNT(DISTINCT h.project_id)::int AS today_count,
+      MAX(h.changed_at)::text AS last_today_at
+      FROM users u
+      LEFT JOIN scores s ON s.username = u.username
+      LEFT JOIN score_history h ON h.username = u.username
+        AND (h.changed_at AT TIME ZONE 'Asia/Bangkok')::date = (now() AT TIME ZONE 'Asia/Bangkok')::date
+      WHERE u.role = 'judge'
+      GROUP BY u.username, u.display_name, u.role
+      ORDER BY u.display_name`
   ]);
   return <Dashboard actor={actor} projects={projects as Project[]} own={own as OwnScore[]}
     summary={summary as Summary[]} progress={progress as JudgeProgress[]}

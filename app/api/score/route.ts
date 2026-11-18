@@ -20,13 +20,13 @@ export async function POST(req: Request) {
       if (settings[0]?.locked) throw new Error("LOCKED");
       const projects = await tx`SELECT id FROM projects WHERE id = ${projectId}`;
       if (!projects.length) throw new Error("PROJECT_NOT_FOUND");
-      await tx`INSERT INTO scores (discord_id, project_id, category_1, category_2, category_3)
-        VALUES (${actor.discordId}, ${projectId}, ${a}, ${b}, ${c})
-        ON CONFLICT (discord_id, project_id) DO UPDATE SET
+      await tx`INSERT INTO scores (username, project_id, category_1, category_2, category_3)
+        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c})
+        ON CONFLICT (username, project_id) DO UPDATE SET
           category_1 = EXCLUDED.category_1, category_2 = EXCLUDED.category_2,
           category_3 = EXCLUDED.category_3, updated_at = now()`;
-      await tx`INSERT INTO score_history (discord_id, project_id, category_1, category_2, category_3)
-        VALUES (${actor.discordId}, ${projectId}, ${a}, ${b}, ${c})`;
+      await tx`INSERT INTO score_history (username, project_id, category_1, category_2, category_3)
+        VALUES (${actor.username}, ${projectId}, ${a}, ${b}, ${c})`;
     });
     return NextResponse.json({ ok: true });
   } catch (error) {

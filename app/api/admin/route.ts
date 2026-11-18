@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActor } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { hashPassword } from "@/lib/password";
 
 export const runtime = "nodejs";
 export async function POST(req: Request) {
@@ -25,15 +26,22 @@ export async function POST(req: Request) {
         break;
       }
       case "addJudge": {
-        const id = String(body.discordId || "").trim();
-        if (!/^\d{16,22}$/.test(id)) throw new Error("Discord User ID ไม่ถูกต้อง");
-        await sql`INSERT INTO users (discord_id, display_name, role) VALUES (${id}, ${"Judge " + id.slice(-4)}, 'judge')
-          ON CONFLICT (discord_id) DO NOTHING`;
+        const username = String(body.username || "").trim().toLowerCase();
+        const displayName = String(body.displayName || "").trim();
+        const password = String(body.password || "");
+        if (!/^[a-z0-9_-]{2,40}$/.test(username) || !displayName || displayName.length > 80 ||
+          password.length < 12 || password.length > 128) throw new Error("ระบุชื่อผู้ใช้และรหัสผ่านอย่างน้อย 12 ตัวอักษร");
+        const passwordHash = hashPassword(password);
+        await sql`INSERT INTO users (username, display_name, password_hash, role)
+          VALUES (${username}, ${displayName}, ${passwordHash}, 'judge')
+          ON CONFLICT (username) DO UPDATE SET display_name = EXCLUDED.display_name,
+          password_hash = EXCLUDED.password_hash, failed_attempts = 0, locked_until = NULL
+          WHERE users.role = 'judge'`;
         break;
       }
       case "removeJudge": {
-        const id = String(body.discordId || "");
-        await sql`DELETE FROM users WHERE discord_id = ${id} AND role = 'judge'`;
+        const username = String(body.username || "");
+        await sql`DELETE FROM users WHERE username = ${username} AND role = 'judge'`;
         break;
       }
       case "lock": {
