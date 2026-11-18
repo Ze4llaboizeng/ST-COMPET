@@ -16,6 +16,21 @@ export function db(): DatabaseSync {
     connection.exec("PRAGMA busy_timeout = 5000;");
     const schema = readFileSync(resolve(process.cwd(), "db/schema.sql"), "utf8");
     connection.exec(schema);
+    // Preserve scores on existing installations. SQLite CREATE TABLE IF NOT EXISTS
+    // does not add columns to old tables, so add rubric fields on first startup.
+    connection.exec("BEGIN IMMEDIATE");
+    try {
+      for (const table of ["scores", "score_history"]) {
+        const existing = connection.prepare(`PRAGMA table_info(${table})`).all();
+        if (!existing.some(col => col.name === "sub_scores")) {
+          connection.exec(`ALTER TABLE ${table} ADD COLUMN sub_scores TEXT`);
+        }
+      }
+      connection.exec("COMMIT");
+    } catch (error) {
+      connection.exec("ROLLBACK");
+      throw error;
+    }
     try { chmodSync(path, 0o600); } catch { /* FS may not support POSIX permissions */ }
     client = connection;
   }
@@ -23,7 +38,7 @@ export function db(): DatabaseSync {
 }
 
 export type Project = { id: string; name: string; group_name: string };
-export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string };
+export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string; sub_scores: string | null };
 export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };
 export type ReasonSummary = { project_id: string; reasons: string[] };
 export type JudgeProgress = { username: string; display_name: string; role: "admin" | "judge"; completed: number; today_count: number; last_today_at: string | null };
