@@ -53,8 +53,12 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const [isLocked, setIsLocked] = useState(locked);
   const [projectForm, setProjectForm] = useState({id: "", name: "", group: ""});
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [accountForm, setAccountForm] = useState({ username: "", displayName: "", password: "" });
 
+  const deletableProjects = projects.filter(p => !p.has_scoring_data);
+  const allDeletableSelected = deletableProjects.length > 0 &&
+    deletableProjects.every(p => selectedProjectIds.includes(p.id));
   const groups = useMemo(() => ["ทั้งหมด", ...Array.from(new Set(projects.map(p => p.group_name)))], [projects]);
   const scoreMap = useMemo(() => new Map(summary.map(s => [s.project_id, s])), [summary]);
   const reasonMap = useMemo(() => new Map(reasonSummaries.map(s => [s.project_id, s.reasons])), [reasonSummaries]);
@@ -114,6 +118,12 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       setNotice({text:"บันทึกคะแนนเรียบร้อย สามารถกลับมาแก้ไขได้ก่อนปิดรับคะแนน"});
       window.setTimeout(() => window.location.reload(), 700);
     }
+  }
+  async function deleteSelectedProjects() {
+    if (!selectedProjectIds.length) return;
+    const names = projects.filter(p => selectedProjectIds.includes(p.id)).map(p => `${p.id} ${p.name}`);
+    if (!window.confirm(`ยืนยันลบผลงาน ${selectedProjectIds.length} รายการ?\n\n${names.join("\\n")}\n\nลบแล้วไม่สามารถกู้คืนรายการผลงานได้ ระบบจะปฏิเสธการลบหากรายการใดมีคะแนน ประวัติ หรือฉบับร่าง`)) return;
+    await adminAction({ action: "deleteProjects", ids: selectedProjectIds });
   }
   async function adminAction(payload: Record<string,unknown>) {
     if (await request("/api/admin", payload)) window.location.reload();
@@ -235,7 +245,29 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
           <section className="panel admin-section"><div className="admin-section-title"><div><h2>สถานะการลงคะแนน</h2><p>เมื่อปิดรับคะแนน กรรมการทุกคนจะไม่สามารถส่งหรือแก้คะแนนได้</p></div><button disabled={busy} className={"btn "+(isLocked?"primary":"outline")} onClick={()=>adminAction({action:"lock",locked:!isLocked})}>{isLocked?<Unlock size={17}/>:<Lock size={17}/>} {isLocked?"เปิดรับคะแนนอีกครั้ง":"ปิดรับคะแนน"}</button></div><div className="admin-stats"><span>กรรมการให้ครบแล้ว <b>{allFinished}/{progress.length}</b></span><span>ผลงานทั้งหมด <b>{projects.length}</b></span></div></section>
           <div className="admin-grid"><section className="panel admin-section"><div className="admin-section-title"><div><h2>จัดการผลงาน</h2><p>ใช้รหัสเดิมเพื่อแก้ไขชื่อหรือกลุ่ม</p></div></div>
             <form className="admin-form" onSubmit={e=>{e.preventDefault();adminAction({action:"project",...projectForm});}}><label>รหัสผลงาน<input required placeholder="เช่น A12" value={projectForm.id} onChange={e=>setProjectForm(x=>({...x,id:e.target.value}))}/></label><label>ชื่อผลงาน<input required placeholder="ชื่อผลงาน" value={projectForm.name} onChange={e=>setProjectForm(x=>({...x,name:e.target.value}))}/></label><label>กลุ่มผลงาน<input required placeholder="เช่น กลุ่มมัธยม" value={projectForm.group} onChange={e=>setProjectForm(x=>({...x,group:e.target.value}))}/></label><button disabled={busy} className="btn primary" type="submit"><Plus size={17}/> เพิ่ม / บันทึกผลงาน</button></form>
-            <div className="admin-items">{projects.map(p=><div key={p.id}><span className="mini-code">{p.id}</span><div><strong>{p.name}</strong><small>{p.group_name}</small></div><button title="แก้ไข" onClick={()=>setProjectForm({id:p.id,name:p.name,group:p.group_name})}>แก้ไข</button><button aria-label={`ลบ ${p.name}`} className="delete-btn" onClick={()=>{if(confirm(`ลบ ${p.id} และคะแนนทั้งหมดของผลงานนี้?`))adminAction({action:"deleteProject",id:p.id});}}><Trash2 size={16}/></button></div>)}</div>
+            <div className="bulk-project-toolbar">
+              <label><input type="checkbox" checked={allDeletableSelected} disabled={busy||!deletableProjects.length}
+                onChange={e=>setSelectedProjectIds(e.target.checked?deletableProjects.map(p=>p.id):[])}/> เลือกทั้งหมดที่ลบได้</label>
+              <span>เลือกแล้ว {selectedProjectIds.length} รายการ</span>
+              <button type="button" className="btn bulk-delete-btn" disabled={busy||selectedProjectIds.length===0}
+                onClick={deleteSelectedProjects}><Trash2 size={15}/> ลบที่เลือก ({selectedProjectIds.length})</button>
+            </div>
+            <p className="bulk-project-hint">เพื่อป้องกันคะแนนสูญหาย ระบบจะไม่ให้ลบผลงานที่มีคะแนน ประวัติการให้คะแนน หรือฉบับร่าง แม้จะเลือกหลายรายการก็ตาม</p>
+            <div className="admin-items admin-project-items">{projects.map(p=><div key={p.id}>
+              <input className="project-delete-checkbox" type="checkbox" aria-label={`เลือก ${p.id} ${p.name} เพื่อลบ`}
+                title={p.has_scoring_data?"มีคะแนน ประวัติ หรือฉบับร่างอยู่ จึงลบไม่ได้":"เลือกผลงานเพื่อลบ"}
+                checked={selectedProjectIds.includes(p.id)}
+                disabled={busy||Boolean(p.has_scoring_data)}
+                onChange={e=>setSelectedProjectIds(old=>e.target.checked?[...old,p.id]:old.filter(id=>id!==p.id))}/>
+              <span className="mini-code">{p.id}</span>
+              <div><strong>{p.name}</strong><small>{p.group_name}{p.has_scoring_data?" • มีข้อมูลคะแนนหรือฉบับร่าง (ป้องกันการลบ)":""}</small></div>
+              <button title="แก้ไข" disabled={busy} onClick={()=>setProjectForm({id:p.id,name:p.name,group:p.group_name})}>แก้ไข</button>
+              <button aria-label={`ลบ ${p.name}`} title={p.has_scoring_data?"ไม่สามารถลบผลงานที่มีคะแนนหรือประวัติได้":"ลบผลงานนี้"}
+                className="delete-btn" disabled={busy||Boolean(p.has_scoring_data)}
+                onClick={()=>{if(window.confirm(`ยืนยันลบ ${p.id} ${p.name}? ลบแล้วกู้คืนรายการไม่ได้`))adminAction({action:"deleteProject",id:p.id});}}>
+                <Trash2 size={16}/>
+              </button>
+            </div>)}</div>
           </section>
           <section className="panel admin-section"><div className="admin-section-title"><div><h2>กรรมการและความคืบหน้า</h2><p>เพิ่มหรือเปลี่ยนรหัสผ่านด้วยชื่อผู้ใช้ (อย่างน้อย 12 ตัวอักษร)</p></div><Users size={20}/></div>
             <form className="judge-form account-form" onSubmit={e=>{e.preventDefault();adminAction({action:"addJudge",...accountForm});}}>
