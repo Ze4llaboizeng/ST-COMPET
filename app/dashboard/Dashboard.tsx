@@ -122,7 +122,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   async function deleteSelectedProjects() {
     if (!selectedProjectIds.length) return;
     const names = projects.filter(p => selectedProjectIds.includes(p.id)).map(p => `${p.id} ${p.name}`);
-    if (!window.confirm(`ยืนยันลบผลงาน ${selectedProjectIds.length} รายการ?\n\n${names.join("\\n")}\n\nลบแล้วไม่สามารถกู้คืนรายการผลงานได้ ระบบจะปฏิเสธการลบหากรายการใดมีคะแนน ประวัติ หรือฉบับร่าง`)) return;
+    if (!window.confirm(`ยืนยันลบผลงาน ${selectedProjectIds.length} รายการ?\n\n${names.join("\n")}\n\nลบแล้วไม่สามารถกู้คืนรายการผลงานได้ ระบบจะปฏิเสธการลบหากรายการใดมีคะแนน ประวัติ หรือฉบับร่าง`)) return;
     await adminAction({ action: "deleteProjects", ids: selectedProjectIds });
   }
   async function adminAction(payload: Record<string,unknown>) {
