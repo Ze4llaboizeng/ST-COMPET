@@ -3,11 +3,11 @@
 import { useMemo, useState } from "react";
 import { signOut } from "next-auth/react";
 import { BarChart3, ClipboardPenLine, Settings2, LogOut, Trophy, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ShieldCheck, Users, ArrowRight, Save, AlertCircle, CalendarDays, LayoutDashboard } from "lucide-react";
-import type { Project, OwnScore, Summary, JudgeProgress, ReasonSummary } from "@/lib/db";
-import { RUBRIC, isValidSubScores } from "@/lib/rubric";
+import type { Project, OwnScore, ScoreDraft, Summary, JudgeProgress, ReasonSummary } from "@/lib/db";
+import { RUBRIC, isValidSubScores, isValidDraftSubScores, JUDGE_COUNT } from "@/lib/rubric";
 
 type Actor = { username: string; displayName: string; role: "admin" | "judge" };
-type Props = { actor: Actor; projects: Project[]; own: OwnScore[]; summary: Summary[]; progress: JudgeProgress[]; reasonSummaries: ReasonSummary[]; locked: boolean };
+type Props = { actor: Actor; projects: Project[]; own: OwnScore[]; drafts: ScoreDraft[]; summary: Summary[]; progress: JudgeProgress[]; reasonSummaries: ReasonSummary[]; locked: boolean };
 type Tab = "board" | "judge" | "report" | "admin";
 function blankSubScores(): string[][] {
   return RUBRIC.map(group => group.criteria.map(() => ""));
@@ -20,19 +20,33 @@ function restoredSubScores(score: OwnScore): string[][] {
   } catch { /* Keep historic category totals, but never infer subcriterion scores. */ }
   return blankSubScores();
 }
+function restoredDraft(draft: ScoreDraft): string[][] {
+  try {
+    const parsed: unknown = JSON.parse(draft.sub_scores);
+    if (isValidDraftSubScores(parsed)) return parsed;
+  } catch { /* Ignore corrupted draft. */ }
+  return blankSubScores();
+}
 function total(s: { category_1: number | null; category_2: number | null; category_3: number | null }) {
   return (Number(s.category_1) || 0) + (Number(s.category_2) || 0) + (Number(s.category_3) || 0);
 }
 function fmt(n: number) { return n.toFixed(2); }
 
-export default function Dashboard({ actor, projects, own, summary, progress, reasonSummaries, locked }: Props) {
+export default function Dashboard({ actor, projects, own, drafts, summary, progress, reasonSummaries, locked }: Props) {
   const [tab, setTab] = useState<Tab>("board");
   const [selected, setSelected] = useState(projects[0]?.id || "");
-  const [scores, setScores] = useState<Record<string, string[][]>>(() => Object.fromEntries(own.map(s => [s.project_id, restoredSubScores(s)])));
-  const [reasons, setReasons] = useState<Record<string, string>>(() => Object.fromEntries(own.map(s => [s.project_id, s.reason || ""])));
+  const [scores, setScores] = useState<Record<string, string[][]>>(() => ({
+    ...Object.fromEntries(own.map(s => [s.project_id, restoredSubScores(s)])),
+    ...Object.fromEntries(drafts.map(d => [d.project_id, restoredDraft(d)]))
+  }));
+  const [reasons, setReasons] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(own.map(s => [s.project_id, s.reason || ""])),
+    ...Object.fromEntries(drafts.map(d => [d.project_id, d.reason || ""]))
+  }));
   const [showReasons, setShowReasons] = useState(false);
   const [reasonFilter, setReasonFilter] = useState<"all" | "with" | "without">("all");
-  const [saved, setSaved] = useState<string[]>(own.filter(s => s.sub_scores).map(s => s.project_id));
+  const [saved, setSaved] = useState<string[]>(own.map(s => s.project_id));
+  const [draftSaved, setDraftSaved] = useState<string[]>(drafts.map(d => d.project_id));
   const [group, setGroup] = useState("ทั้งหมด");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,12 +95,22 @@ export default function Dashboard({ actor, projects, own, summary, progress, rea
       return false;
     } finally { setBusy(false); }
   }
+  async function saveDraft() {
+    if (!isValidDraftSubScores(values)) {
+      setNotice({text:"คะแนนฉบับร่างต้องเป็นจำนวนเต็ม 0–10 หรือเว้นว่างเท่านั้น",bad:true}); return;
+    }
+    if (await request("/api/score/draft", {projectId:selected,subScores:values,reason:reasons[selected] || ""})) {
+      setDraftSaved(old => old.includes(selected) ? old : [...old,selected]);
+      setNotice({text:"บันทึกฉบับร่างแล้ว กลับมาแก้ต่อภายหลังได้ และยังไม่ถูกนำไปรวมคะแนน"});
+    }
+  }
   async function save() {
     if (!isValidSubScores(parsedValues)) {
       setNotice({text:"กรอกคะแนนให้ครบทั้ง 18 ข้อย่อย ข้อละจำนวนเต็ม 0 ถึง 10 คะแนน", bad:true}); return;
     }
     if (await request("/api/score", {projectId:selected,subScores:parsedValues,reason:reasons[selected] || ""})) {
       setSaved(s => s.includes(selected) ? s : [...s, selected]);
+      setDraftSaved(old => old.filter(id => id !== selected));
       setNotice({text:"บันทึกคะแนนเรียบร้อย สามารถกลับมาแก้ไขได้ก่อนปิดรับคะแนน"});
       window.setTimeout(() => window.location.reload(), 700);
     }
@@ -140,7 +164,7 @@ export default function Dashboard({ actor, projects, own, summary, progress, rea
         </>}
 
         {tab==="judge"&&<>
-          <div className="page-heading"><div><span className="eyebrow">JUDGING PANEL</span><h1>ลงคะแนนผลงาน</h1><p>เกณฑ์ 3 หมวด หมวดละ 6 ข้อย่อย ข้อละ 10 คะแนน รวม 180 คะแนน และแก้ไขได้ก่อนปิดรับคะแนน</p></div></div>
+          <div className="page-heading"><div><span className="eyebrow">JUDGING PANEL</span><h1>ลงคะแนนผลงาน</h1><p>เกณฑ์ 18 ข้อ ข้อละ 10 คะแนน บันทึกฉบับร่างได้โดยไม่เปลี่ยนคะแนนจริง จนกดส่งคะแนน</p></div></div>
           <div className="stats-grid">
             <div className="stat"><div className="stat-icon blue"><ClipboardPenLine size={20}/></div><span>ผลงานทั้งหมด</span><strong>{projects.length}<small> ผลงาน</small></strong></div>
             <div className="stat"><div className="stat-icon green"><CheckCircle2 size={20}/></div><span>ให้คะแนนแล้ว</span><strong>{completed}<small> ผลงาน</small></strong></div>
@@ -150,11 +174,11 @@ export default function Dashboard({ actor, projects, own, summary, progress, rea
             <section className="panel project-list-panel"><div className="panel-head"><h2>รายการผลงาน</h2><span>{completed}/{projects.length} เสร็จแล้ว</span></div>
               <div className="progress-track"><div style={{width:`${projects.length ? completed/projects.length*100 : 0}%`}}/></div>
               <div className="project-list">{projects.map(p=><button key={p.id} className={"project-option "+(selected===p.id?"selected":"")} onClick={()=>{setSelected(p.id);setNotice(null);}}>
-                <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong><span>{p.group_name}</span></div>{saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
+                <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong><span>{p.group_name}</span></div>{draftSaved.includes(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
               </button>)}</div>
             </section>
-            <section className="panel editor-panel">{current?<><div className="editor-top"><div><span className="eyebrow">SCORE ENTRY</span><h2>{current.name}</h2><div className="inline-meta"><span className="tag">{current.id}</span><span>{current.group_name}</span></div></div><span className={"entry-state "+(saved.includes(selected)?"entry-done":"")}>{saved.includes(selected)?"ให้คะแนนแล้ว":"รอลงคะแนน"}</span></div>
-              {oldScore&&<div className="rubric-legacy-note" role="note"><AlertCircle size={18}/> ผลงานนี้เคยให้คะแนนแบบรวมหมวดแล้ว ({oldScore.category_1} + {oldScore.category_2} + {oldScore.category_3} คะแนน) คะแนนเก่ายังเก็บไว้ แต่ต้องลงคะแนนย่อยทั้ง 18 ข้อใหม่ก่อนจึงจะนับในรายงานตามเกณฑ์ล่าสุด</div>}
+            <section className="panel editor-panel">{current?<><div className="editor-top"><div><span className="eyebrow">SCORE ENTRY</span><h2>{current.name}</h2><div className="inline-meta"><span className="tag">{current.id}</span><span>{current.group_name}</span></div></div><span className={"entry-state "+(saved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"บันทึกร่างแล้ว":saved.includes(selected)?"ให้คะแนนแล้ว":"รอลงคะแนน"}</span></div>
+              {oldScore&&<div className="rubric-legacy-note" role="note"><AlertCircle size={18}/> ผลงานนี้เคยให้คะแนนแบบรวมหมวดแล้ว ({oldScore.category_1} + {oldScore.category_2} + {oldScore.category_3} คะแนน) คะแนนเก่ายังเก็บไว้และถูกนำมารวมในคะแนนเต็ม 900 ตามยอดเดิม โดยไม่เปลี่ยนข้อมูล หากต้องการให้คะแนนตามเกณฑ์ย่อยใหม่จึงค่อยลงครบ 18 ข้อ</div>}
               <div className="rubric-progress">กรอกแล้ว <strong>{filledCount}/18 ข้อย่อย</strong> <span>ทุกข้อให้คะแนนเต็ม 10 และกรอก 0 ได้</span></div>
               <div className="score-fields">
                 {RUBRIC.map((group, groupIndex) => <section className="rubric-group" key={groupIndex}>
@@ -173,6 +197,7 @@ export default function Dashboard({ actor, projects, own, summary, progress, rea
                             const next = values.map(group => [...group]);
                             next[groupIndex][criterionIndex] = e.target.value;
                             setScores(old => ({ ...old, [selected]: next }));
+                            setDraftSaved(old => old.filter(id => id !== selected));
                           }}/>
                         <span>/ 10</span>
                       </div>
@@ -183,26 +208,26 @@ export default function Dashboard({ actor, projects, own, summary, progress, rea
               <div className="judge-reason">
                 <label htmlFor="score-reason">เหตุผลประกอบการให้คะแนน <span>(ไม่บังคับ)</span></label>
                 <textarea id="score-reason" rows={4} maxLength={1000} placeholder="อธิบายเหตุผลเพิ่มเติมได้ตามต้องการ..." disabled={isLocked||busy}
-                  value={reasons[selected] || ""} onChange={e=>setReasons(old=>({...old,[selected]:e.target.value}))}/>
+                  value={reasons[selected] || ""} onChange={e=>{setReasons(old=>({...old,[selected]:e.target.value}));setDraftSaved(old=>old.filter(id=>id!==selected));}}/>
                 <div className="reason-help">เว้นว่างได้ • {(reasons[selected] || "").length}/1,000 ตัวอักษร</div>
               </div>
-              <div className="score-footer"><div><span>คะแนนรวมของคุณ</span><strong>{currentTotal} <small>/ 180</small></strong>{filledCount<18&&<span>คะแนนชั่วคราว (ยังกรอกไม่ครบ)</span>}</div><button disabled={busy||isLocked} className="btn primary" onClick={save}><Save size={17}/>{busy?"กำลังบันทึก...":saved.includes(selected)?"อัปเดตคะแนน":"บันทึกคะแนน"}</button></div>
-              {isLocked?<p className="hint"><Lock size={15}/> ปิดรับคะแนนแล้ว ไม่สามารถแก้ไขได้</p>:<p className="hint"><ShieldCheck size={15}/> ระบบบันทึกประวัติทุกครั้งที่แก้ไข คะแนนล่าสุดจะถูกนำไปใช้คำนวณ</p>}
+              <div className="score-footer"><div><span>คะแนนรวมของคุณ</span><strong>{currentTotal} <small>/ 180</small></strong>{filledCount<18&&<span>คะแนนชั่วคราว (ยังกรอกไม่ครบ)</span>}</div><div className="score-actions"><button disabled={busy||isLocked} className="btn outline" onClick={saveDraft}><Save size={17}/> บันทึกฉบับร่าง</button><button disabled={busy||isLocked} className="btn primary" onClick={save}><Save size={17}/>{busy?"กำลังบันทึก...":saved.includes(selected)?"อัปเดตคะแนน":"ส่งคะแนนจริง"}</button></div></div>
+              {isLocked?<p className="hint"><Lock size={15}/> ปิดรับคะแนนแล้ว ไม่สามารถแก้ไขได้</p>:<p className="hint"><ShieldCheck size={15}/> ฉบับร่างเก็บแยกจากคะแนนจริง จะไม่เปลี่ยนคะแนนเดิมหรือรายงานจนกดส่งคะแนนจริง</p>}
               {completed<projects.length&&<button className="next-link" onClick={selectNext}>ไปยังผลงานที่ยังไม่ได้ให้คะแนน <ArrowRight size={16}/></button>}
             </>:<div className="empty-state">ยังไม่มีผลงานในระบบ กรุณาให้แอดมินเพิ่มผลงาน</div>}</section>
           </div>
         </>}
 
         {tab==="report"&&<>
-          <div className="page-heading report-heading"><div><span className="eyebrow">SCORING OVERVIEW</span><h1>สรุปผลคะแนน</h1><p>ค่าเฉลี่ยคะแนนจากกรรมการในแต่ละหัวข้อ กรองกลุ่มผลงานได้ตามต้องการ</p></div><button className="btn outline screen-only" onClick={()=>window.print()}><Printer size={17}/> พิมพ์ / บันทึก PDF</button></div>
-          <div className="report-banner"><div className="banner-icon"><BarChart3 size={24}/></div><div><strong>รายงานคะแนนการแข่งขัน</strong><p>คะแนนเฉลี่ยเต็ม 180 คะแนน • 3 หมวด × 6 ข้อย่อย × 10 คะแนน</p></div><div className="banner-date">ST-COMPET</div></div>
+          <div className="page-heading report-heading"><div><span className="eyebrow">SCORING OVERVIEW</span><h1>สรุปผลคะแนน</h1><p>ผลรวมคะแนนที่บันทึกจริงของกรรมการทั้ง 5 คนต่อผลงาน เต็ม 900 คะแนน</p></div><button className="btn outline screen-only" onClick={()=>window.print()}><Printer size={17}/> พิมพ์ / บันทึก PDF</button></div>
+          <div className="report-banner"><div className="banner-icon"><BarChart3 size={24}/></div><div><strong>รายงานคะแนนการแข่งขัน</strong><p>คะแนนรวมกรรมการ 5 คน เต็ม 900 คะแนน • คนละ 180 คะแนน</p></div><div className="banner-date">ST-COMPET</div></div>
           <div className="filter-bar screen-only"><div className="searchbox"><Search size={17}/><input aria-label="ค้นหาผลงาน" placeholder="ค้นหาชื่อหรือรหัสผลงาน" value={search} onChange={e=>setSearch(e.target.value)}/></div><div className="filter-select"><span>กลุ่มผลงาน</span><select value={group} onChange={e=>setGroup(e.target.value)}>{groups.map(g=><option key={g} value={g}>{g}</option>)}</select></div><div className="reason-filter screen-only"><label htmlFor="report-reason-filter">กรองเหตุผล</label><select id="report-reason-filter" value={reasonFilter} onChange={e=>setReasonFilter(e.target.value as "all" | "with" | "without")}>
             <option value="all">ทุกผลงาน</option><option value="with">มีเหตุผลประกอบ</option><option value="without">ไม่มีเหตุผลประกอบ</option>
           </select></div>
           <label className="reason-toggle screen-only"><input type="checkbox" checked={showReasons} onChange={e=>setShowReasons(e.target.checked)}/> แสดงเหตุผลในรายงาน</label>
           <span className="filter-count">{visible.length} ผลงาน</span></div>
-          <div className="panel table-panel"><div className="table-scroll"><table className="score-table"><thead><tr><th>ผลงาน</th><th>กลุ่ม</th><th>ความน่าสนใจ <small>/60</small></th><th>ความคิดสร้างสรรค์ <small>/60</small></th><th>ความสมบูรณ์ <small>/60</small></th><th>คะแนนรวม <small>/180</small></th><th>กรรมการ</th>{showReasons&&<th className="report-reasons-col">เหตุผลประกอบคะแนน (ไม่ระบุชื่อ)</th>}</tr></thead><tbody>{visible.map(p=>{const s=scoreMap.get(p.id);return <tr key={p.id}><td><div className="report-project"><span className="report-id">{p.id}</span><strong>{p.name}</strong></div></td><td><span className="group-tag">{p.group_name}</span></td><td>{s?fmt(Number(s.category_1)):"—"}</td><td>{s?fmt(Number(s.category_2)):"—"}</td><td>{s?fmt(Number(s.category_3)):"—"}</td><td><strong className="total-cell">{s?fmt(total(s)):"—"}</strong></td><td><span className={"count-badge "+(s && Number(s.judge_count)>=5?"complete":"")}>{s?.judge_count||0}/{progress.length}</span></td>{showReasons&&<td className="reason-report-cell">{(reasonMap.get(p.id)||[]).length ? <ul>{(reasonMap.get(p.id)||[]).map((text,i)=><li key={i}>{text}</li>)}</ul> : <span className="muted">ไม่ระบุเหตุผล</span>}</td>}</tr>})}</tbody></table>{!visible.length&&<div className="empty-state">ไม่พบผลงานที่ค้นหา</div>}</div></div>
-          <p className="report-note">* คะแนนแสดงเป็นค่าเฉลี่ยจากกรรมการที่กรอกครบ 18 ข้อย่อยแล้วเท่านั้น ข้อมูลเก่าแบบ 3 ช่องจะถูกเก็บไว้แต่ยังไม่รวมในรายงานจนกว่าจะลงเกณฑ์ย่อยใหม่ • เหตุผลไม่ระบุชื่อและซ่อนไว้เป็นค่าเริ่มต้น</p>
+          <div className="panel table-panel"><div className="table-scroll"><table className="score-table"><thead><tr><th>ผลงาน</th><th>กลุ่ม</th><th>ความน่าสนใจ <small>/300</small></th><th>ความคิดสร้างสรรค์ <small>/300</small></th><th>ความสมบูรณ์ <small>/300</small></th><th>คะแนนรวม <small>/900</small></th><th>กรรมการ</th>{showReasons&&<th className="report-reasons-col">เหตุผลประกอบคะแนน (ไม่ระบุชื่อ)</th>}</tr></thead><tbody>{visible.map(p=>{const s=scoreMap.get(p.id);return <tr key={p.id}><td><div className="report-project"><span className="report-id">{p.id}</span><strong>{p.name}</strong></div></td><td><span className="group-tag">{p.group_name}</span></td><td>{s?fmt(Number(s.category_1)):"—"}</td><td>{s?fmt(Number(s.category_2)):"—"}</td><td>{s?fmt(Number(s.category_3)):"—"}</td><td><strong className="total-cell">{s?fmt(total(s)):"—"}</strong></td><td><span className={"count-badge "+(s && Number(s.judge_count)>=JUDGE_COUNT?"complete":"")}>{s?.judge_count||0}/{JUDGE_COUNT}</span></td>{showReasons&&<td className="reason-report-cell">{(reasonMap.get(p.id)||[]).length ? <ul>{(reasonMap.get(p.id)||[]).map((text,i)=><li key={i}>{text}</li>)}</ul> : <span className="muted">ไม่ระบุเหตุผล</span>}</td>}</tr>})}</tbody></table>{!visible.length&&<div className="empty-state">ไม่พบผลงานที่ค้นหา</div>}</div></div>
+          <p className="report-note">* รายงานรวมคะแนนที่ส่งจริงของกรรมการแต่ละคนโดยตรง (0–180 ต่อคน รวมสูงสุด 900 จาก 5 คน) รวมคะแนนเก่าแบบ 3 ช่องตามยอดเดิมโดยไม่แก้ข้อมูล • ฉบับร่างไม่ถูกนำมาคิดคะแนน • เหตุผลไม่ระบุชื่อและซ่อนไว้เป็นค่าเริ่มต้น</p>
         </>}
 
         {tab==="admin"&&actor.role==="admin"&&<>
