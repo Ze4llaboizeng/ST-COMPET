@@ -38,6 +38,7 @@ export function db(): DatabaseSync {
 }
 
 export type Project = { id: string; name: string; group_name: string };
+export type ScoreDraft = { project_id: string; sub_scores: string; reason: string };
 export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string; sub_scores: string | null };
 export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };
 export type ReasonSummary = { project_id: string; reasons: string[] };
