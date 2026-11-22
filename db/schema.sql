@@ -31,6 +31,16 @@ CREATE TABLE IF NOT EXISTS scores (
   PRIMARY KEY (username, project_id)
 );
 
+-- Drafts are intentionally isolated from published scores and score history.
+CREATE TABLE IF NOT EXISTS score_drafts (
+  username TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  sub_scores TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 1000),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  PRIMARY KEY (username, project_id)
+);
+
 CREATE TABLE IF NOT EXISTS score_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT NOT NULL,
