@@ -54,3 +54,17 @@ export function calculateCategoryTotals(scores: SubScores): [number, number, num
   if (!isValidSubScores(scores)) throw new Error("INVALID_SUB_SCORES");
   return scores.map(group => group.reduce((sum, value) => sum + value, 0)) as [number, number, number];
 }
+
+/** Unsubmitted draft input may contain blanks; only valid integers 0–10 otherwise. */
+export function isValidDraftSubScores(value: unknown): value is string[][] {
+  return Array.isArray(value) && value.length === RUBRIC.length &&
+    RUBRIC.every((group, i) => Array.isArray(value[i]) &&
+      value[i].length === group.criteria.length &&
+      value[i].every((entry: unknown) =>
+        typeof entry === "string" && (entry === "" || /^(?:[0-9]|10)$/.test(entry))));
+}
+
+/** 5 judges each award at most 180 points. */
+export const JUDGE_COUNT = 5;
+export const MAX_PANEL_TOTAL = MAX_TOTAL_SCORE * JUDGE_COUNT;
+export const MAX_PANEL_CATEGORY_SCORE = MAX_CATEGORY_SCORE * JUDGE_COUNT;
