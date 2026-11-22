@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { RUBRIC, isValidSubScores, isValidDraftSubScores, calculateCategoryTotals, MAX_PANEL_TOTAL } from "../lib/rubric.ts";
+import { deleteProjectsSafely } from "../lib/project-deletion.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "st-compet-test-"));
 const db = new DatabaseSync(join(tmp, "test.sqlite"));
@@ -78,7 +79,33 @@ try {
   db.prepare("DELETE FROM score_drafts WHERE username = ? AND project_id = ?").run("zeallll", "A01");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_drafts").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores").get().n, 5);
-  console.log("SQLite smoke test passed: 18 criteria, drafts isolated, old scores unchanged, and 5-judge total /900");
+  // Bulk deletion must be all-or-nothing and preserve scores, history and drafts.
+  assert.throws(() => deleteProjectsSafely(db, []), /กรุณาเลือก/);
+  assert.throws(() => deleteProjectsSafely(db, ["A02", "A02"]), /กรุณาเลือก/);
+  assert.throws(() => deleteProjectsSafely(db, ["A02", "A01"]), /คะแนน/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM projects WHERE id = 'A02'").get().n, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores WHERE project_id = 'A01'").get().n, 5);
+
+  // Draft-only project is protected.
+  db.prepare("INSERT INTO score_drafts(username, project_id, sub_scores, reason) VALUES (?, ?, ?, ?)")
+    .run("zeallll", "A03", JSON.stringify(partial), "ยังไม่เสร็จ");
+  assert.throws(() => deleteProjectsSafely(db, ["A03"]), /ฉบับร่าง/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_drafts WHERE project_id = 'A03'").get().n, 1);
+
+  // A project with only historical scores is also protected.
+  db.prepare("INSERT INTO score_history(username, project_id, category_1, category_2, category_3, reason) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("zeallll", "A04", 12, 23, 34, "เก็บประวัติไว้");
+  assert.throws(() => deleteProjectsSafely(db, ["A04"]), /ประวัติ/);
+
+  assert.throws(() => deleteProjectsSafely(db, ["A02", "MISSING"]), /ไม่พบผลงาน/);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM projects WHERE id = 'A02'").get().n, 1);
+
+  assert.equal(deleteProjectsSafely(db, ["A02", "A05"]), 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM projects WHERE id IN ('A02','A05')").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM projects WHERE id IN ('A01','A03','A04')").get().n, 3);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores").get().n, 5);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_history").get().n, historyBefore + 1);
+  console.log("SQLite smoke test passed: 900 panel totals, isolated drafts, and safe atomic bulk deletion");
 } finally {
   db.close();
   rmSync(tmp, { recursive: true, force: true });

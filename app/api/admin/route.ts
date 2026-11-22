@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getActor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
+import { deleteProjectsSafely } from "@/lib/project-deletion";
 
 export const runtime = "nodejs";
 export async function POST(req: Request) {
@@ -22,8 +23,11 @@ export async function POST(req: Request) {
         break;
       }
       case "deleteProject": {
-        const id = String(body.id || "");
-        sql.prepare("DELETE FROM projects WHERE id = ?").run(id);
+        deleteProjectsSafely(sql, [body.id]);
+        break;
+      }
+      case "deleteProjects": {
+        deleteProjectsSafely(sql, body.ids);
         break;
       }
       case "addJudge": {

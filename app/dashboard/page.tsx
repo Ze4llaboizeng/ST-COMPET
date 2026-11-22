@@ -9,7 +9,12 @@ export default async function DashboardPage() {
   const actor = await getActor();
   if (!actor) redirect("/");
   const sql = db();
-  const projects = sql.prepare("SELECT id, name, group_name FROM projects ORDER BY id").all().map(row => ({ ...row })) as unknown as Project[];
+  const projects = sql.prepare(`SELECT p.id, p.name, p.group_name,
+  CASE WHEN EXISTS (SELECT 1 FROM scores s WHERE s.project_id = p.id)
+     OR EXISTS (SELECT 1 FROM score_history h WHERE h.project_id = p.id)
+     OR EXISTS (SELECT 1 FROM score_drafts d WHERE d.project_id = p.id)
+    THEN 1 ELSE 0 END AS has_scoring_data
+  FROM projects p ORDER BY p.id`).all().map(row => ({ ...row })) as unknown as Project[];
   const own = sql.prepare(`SELECT project_id, category_1, category_2, category_3, reason, sub_scores
     FROM scores WHERE username = ?`).all(actor.username).map(row => ({ ...row })) as unknown as OwnScore[];
   const drafts = sql.prepare("SELECT project_id, sub_scores, reason FROM score_drafts WHERE username = ?").all(actor.username).map(row => ({ ...row })) as unknown as ScoreDraft[];
