@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
-import { RUBRIC, isValidSubScores, calculateCategoryTotals } from "../lib/rubric.ts";
+import { RUBRIC, isValidSubScores, isValidDraftSubScores, calculateCategoryTotals, MAX_PANEL_TOTAL } from "../lib/rubric.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "st-compet-test-"));
 const db = new DatabaseSync(join(tmp, "test.sqlite"));
@@ -45,7 +45,40 @@ try {
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM score_history").get().count, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM scores WHERE sub_scores IS NOT NULL").get().count, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projects").get().count, 11);
-  console.log("SQLite rubric test passed: 18 criteria, 10-point limits, 180 totals, legacy compatibility and history");
+  // Drafts may be incomplete. Persisting them never updates published scores or history.
+  const partial = Array.from({ length: 3 }, () => Array.from({ length: 6 }, () => ""));
+  partial[0][0] = "8";
+  partial[1][3] = "0";
+  assert.equal(isValidDraftSubScores(partial), true);
+  assert.equal(isValidDraftSubScores(partial.map(group => group.map(v => v || "11"))), false);
+  assert.equal(isValidDraftSubScores(partial.map(group => group.map(v => v || "-1"))), false);
+  assert.equal(isValidDraftSubScores(partial.map(group => group.map(v => v || "1.5"))), false);
+  const before = db.prepare("SELECT category_1, category_2, category_3, reason, sub_scores FROM scores WHERE username = 'zeallll' AND project_id = 'A01'").get();
+  const historyBefore = db.prepare("SELECT COUNT(*) AS n FROM score_history").get().n;
+  db.prepare("INSERT INTO score_drafts(username, project_id, sub_scores, reason) VALUES (?, ?, ?, ?)")
+    .run("zeallll", "A01", JSON.stringify(partial), "บันทึกร่างก่อน");
+  db.prepare("UPDATE score_drafts SET sub_scores = ?, reason = ? WHERE username = ? AND project_id = ?")
+    .run(JSON.stringify(partial), "แก้ร่าง", "zeallll", "A01");
+  assert.deepEqual(db.prepare("SELECT category_1, category_2, category_3, reason, sub_scores FROM scores WHERE username = 'zeallll' AND project_id = 'A01'").get(), before);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_history").get().n, historyBefore);
+
+  // Five judges × 180 = 900. SUM uses saved score rows, never draft values.
+  for (const username of ["valtia", "gaiglom", "popko", "judge"]) {
+    db.prepare("INSERT INTO users(username, display_name, password_hash, role) VALUES (?, ?, ?, ?)").run(username, username, "hash", "judge");
+    db.prepare("INSERT INTO scores(username, project_id, category_1, category_2, category_3, reason, sub_scores) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(username, "A01", 60, 60, 60, "", JSON.stringify(subScores));
+  }
+  const report = db.prepare(`SELECT project_id, SUM(category_1) AS c1, SUM(category_2) AS c2,
+    SUM(category_3) AS c3, COUNT(*) AS judges FROM scores GROUP BY project_id`).get();
+  assert.deepEqual([report.c1, report.c2, report.c3], [300, 300, 300]);
+  assert.equal(report.c1 + report.c2 + report.c3, MAX_PANEL_TOTAL);
+  assert.equal(report.judges, 5);
+  assert.deepEqual(db.prepare("SELECT category_1, category_2, category_3, reason, sub_scores FROM scores WHERE username = 'zeallll' AND project_id = 'A01'").get(), before);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_history").get().n, historyBefore);
+  db.prepare("DELETE FROM score_drafts WHERE username = ? AND project_id = ?").run("zeallll", "A01");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_drafts").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores").get().n, 5);
+  console.log("SQLite smoke test passed: 18 criteria, drafts isolated, old scores unchanged, and 5-judge total /900");
 } finally {
   db.close();
   rmSync(tmp, { recursive: true, force: true });
