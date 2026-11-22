@@ -38,6 +38,8 @@ export async function POST(req: Request) {
         (username, project_id, category_1, category_2, category_3, reason, sub_scores)
         VALUES (?, ?, ?, ?, ?, ?, ?)`)
         .run(actor.username, projectId, a, b, c, reason, subScoresJson);
+      // Once fully submitted, the separate draft is no longer needed.
+      sql.prepare("DELETE FROM score_drafts WHERE username = ? AND project_id = ?").run(actor.username, projectId);
       sql.exec("COMMIT");
     } catch (error) {
       sql.exec("ROLLBACK");
