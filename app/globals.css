@@ -328,3 +328,32 @@ html,body{overflow-x:clip}
   .rubric-criteria { padding: 0; }
   .rubric-criterion { padding: 10px 0; }
 }
+
+
+/* Report filters live outside the scrollable table so menus never get clipped. */
+.excel-filter-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:12px}
+.excel-filter-toolbar .btn{padding:8px 12px;min-height:38px;font-size:12px}
+.excel-filter-trigger{display:inline-flex;align-items:center;justify-content:center;gap:4px;vertical-align:middle;min-width:28px;min-height:28px;padding:4px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-weight:600}
+.excel-filter-trigger:hover,.excel-filter-trigger[aria-expanded=true]{border-color:var(--blue);background:var(--blue-soft)}
+.excel-filter-trigger.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.excel-mobile-filters{display:none}
+.excel-filter-menu{z-index:1000;display:flex;flex-direction:column;gap:8px;overflow:auto;overscroll-behavior:contain;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px #30223a33;font-size:13px}
+.excel-filter-menu>strong{overflow-wrap:anywhere}
+.excel-filter-sort{display:grid;gap:2px}
+.excel-filter-sort button,.excel-filter-clear{border:0;background:transparent;color:var(--ink);text-align:left;padding:8px;border-radius:5px;min-height:34px}
+.excel-filter-sort button:hover,.excel-filter-sort button[aria-pressed=true],.excel-filter-clear:hover:not(:disabled){background:var(--blue-soft);color:var(--blue)}
+.excel-filter-clear{border-top:1px solid var(--line)}
+.excel-filter-clear:disabled{opacity:.45;cursor:not-allowed}
+.excel-filter-menu input[type=search]{width:100%;min-height:38px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font-size:16px}
+.excel-filter-option{display:flex;align-items:center;gap:8px;padding:5px 2px;min-height:30px;cursor:pointer;overflow-wrap:anywhere}
+.excel-filter-option input{accent-color:var(--blue);width:16px;height:16px;flex-shrink:0}
+.excel-filter-values{min-height:42px;max-height:180px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 8px;flex:1}
+.excel-filter-actions{display:flex;justify-content:flex-end;gap:8px}
+.excel-filter-actions .btn{padding:8px 12px;min-height:36px;font-size:12px}
+@media screen and (max-width:900px){
+  .excel-mobile-filters{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .excel-mobile-filters .excel-filter-trigger{min-height:44px;padding:8px 10px;font-size:12px}
+  .score-table thead .excel-filter-trigger{display:none}
+  .excel-filter-option{min-height:40px}
+}
+@media print{.excel-filter-trigger,.excel-filter-menu,.excel-mobile-filters{display:none!important}}
