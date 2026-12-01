@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { signOut } from "next-auth/react";
 import FloatingScoreSheet from "./FloatingScoreSheet";
 import { useScoringWindow } from "./useScoringWindow";
 import type { ScoringWindow } from "@/lib/scoring-window";
-import { BarChart3, ClipboardPenLine, Settings2, LogOut, MessagesSquare, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ArrowRight, AlertCircle, LayoutDashboard, ExternalLink } from "lucide-react";
+import { BarChart3, ClipboardPenLine, Settings2, LogOut, MessagesSquare, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ArrowRight, AlertCircle, LayoutDashboard, ExternalLink, ChevronDown, Filter } from "lucide-react";
 import type { Project, OwnScore, ScoreDraft, Summary, JudgeProgress, ReasonSummary } from "@/lib/db";
 import { RUBRIC, isValidSubScores, isValidDraftSubScores, JUDGE_COUNT } from "@/lib/rubric";
 
@@ -41,6 +42,92 @@ function total(s: { category_1: number | null; category_2: number | null; catego
 }
 function fmt(n: number) { return n.toFixed(2); }
 
+const reportColumns = [
+  { key: "project", label: "ผลงาน", numeric: false },
+  { key: "link", label: "ลิงก์ผลงาน", numeric: false },
+  { key: "category_1", label: "ความน่าสนใจ", numeric: true, unit: "/300" },
+  { key: "category_2", label: "ความคิดสร้างสรรค์", numeric: true, unit: "/300" },
+  { key: "category_3", label: "ความสมบูรณ์", numeric: true, unit: "/300" },
+  { key: "total", label: "คะแนนรวม", numeric: true, unit: "/900" },
+  { key: "judges", label: "กรรมการ", numeric: true },
+  { key: "reasons", label: "เหตุผลประกอบคะแนน (ไม่ระบุชื่อ)", numeric: false }
+] as const;
+type ReportColumn = typeof reportColumns[number]["key"];
+type ReportValue = string | number | null;
+type ReportRow = { project: Project; cells: Record<ReportColumn, ReportValue> };
+type ReportFilters = Partial<Record<ReportColumn, ReportValue[]>>;
+type ReportSort = { key: ReportColumn; direction: "asc" | "desc" };
+function compareReportValues(a: ReportValue, b: ReportValue) {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "th", { numeric: true });
+}
+function reportValueLabel(key: ReportColumn, value: ReportValue) {
+  if (value === null) return "ยังไม่มีคะแนน";
+  if (key === "judges") return value + "/" + JUDGE_COUNT;
+  return typeof value === "number" ? fmt(value) : value;
+}
+
+function ReportFilterMenu({ column, options, selected, sort, onApply, onSort, onClose, anchor }: {
+  column: typeof reportColumns[number]; options: ReportValue[]; selected?: ReportValue[];
+  sort: ReportSort | null; onApply: (values: ReportValue[] | undefined) => void;
+  onSort: (direction: "asc" | "desc" | null) => void; onClose: () => void; anchor: HTMLElement;
+}) {
+  const [draft, setDraft] = useState<ReportValue[]>(() => selected ?? options);
+  const [query, setQuery] = useState("");
+  const menu = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState({ left: 8, top: 8, width: 280, maxHeight: 440 });
+  useEffect(() => {
+    function place() {
+      const r = anchor.getBoundingClientRect();
+      const width = Math.min(320, window.innerWidth - 16);
+      const below = window.innerHeight - r.bottom - 8;
+      const above = r.top - 8;
+      const maxHeight = Math.min(460, window.innerHeight - 16);
+      const top = below >= Math.min(350, maxHeight) ? r.bottom + 4 : above >= Math.min(350, maxHeight) ? Math.max(8, r.top - maxHeight - 4) : 8;
+      setPosition({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top, width, maxHeight: Math.min(maxHeight, window.innerHeight - top - 8) });
+    }
+    place();
+    function outside(e: PointerEvent) {
+      if (e.target instanceof Node && !menu.current?.contains(e.target) && !anchor.contains(e.target)) onClose();
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); anchor.focus(); }
+    }
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    menu.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [anchor, onClose]);
+  const matches = options.filter(value => reportValueLabel(column.key, value).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
+  const allChecked = matches.length > 0 && matches.every(value => draft.includes(value));
+  function finish() { onClose(); anchor.focus(); }
+  return createPortal(<div ref={menu} className="excel-filter-menu screen-only" role="dialog" aria-label={"ตัวกรอง " + column.label} style={{position:"fixed", ...position}}>
+    <strong>{column.label}</strong>
+    <div className="excel-filter-sort">
+      <button type="button" aria-pressed={sort?.key===column.key&&sort.direction==="asc"} onClick={()=>{onSort("asc");finish();}}>{column.numeric?"↑ น้อยไปมาก":"↑ เรียง A–Z / ก–ฮ"}</button>
+      <button type="button" aria-pressed={sort?.key===column.key&&sort.direction==="desc"} onClick={()=>{onSort("desc");finish();}}>{column.numeric?"↓ มากไปน้อย":"↓ เรียง Z–A / ฮ–ก"}</button>
+      {sort?.key===column.key&&<button type="button" onClick={()=>{onSort(null);finish();}}>ยกเลิกการเรียง</button>}
+    </div>
+    <button type="button" className="excel-filter-clear" disabled={selected===undefined} onClick={()=>{onApply(undefined);finish();}}>ล้างตัวกรองคอลัมน์นี้</button>
+    <input type="search" aria-label="ค้นหาค่าในคอลัมน์" placeholder="ค้นหาค่า..." value={query} onChange={e=>setQuery(e.target.value)}/>
+    <label className="excel-filter-option"><input type="checkbox" checked={allChecked} ref={el=>{if(el)el.indeterminate=!allChecked&&matches.some(value=>draft.includes(value));}} disabled={!matches.length} onChange={e=>setDraft(old=>e.target.checked?[...new Set([...old,...matches])]:old.filter(value=>!matches.includes(value)))}/> {query.trim()?"เลือกผลการค้นหาทั้งหมด":"เลือกทั้งหมด"}</label>
+    <div className="excel-filter-values">
+      {matches.map(value=><label className="excel-filter-option" key={value===null?"null":typeof value+":"+value}><input type="checkbox" checked={draft.includes(value)} onChange={e=>setDraft(old=>e.target.checked?[...old,value]:old.filter(v=>v!==value))}/><span>{reportValueLabel(column.key,value)}</span></label>)}
+      {!matches.length&&<span className="muted">ไม่พบค่า</span>}
+    </div>
+    <div className="excel-filter-actions"><button className="btn outline" type="button" onClick={finish}>ยกเลิก</button><button className="btn primary" type="button" onClick={()=>{onApply(options.every(value=>draft.includes(value))?undefined:draft);finish();}}>ตกลง</button></div>
+  </div>, document.body);
+}
+
 function ProjectLink({ project }: { project: Project }) {
   if (!project.project_url) return <span className="project-link-missing">ยังไม่มีลิงก์</span>;
   return <a className="link project-link" href={project.project_url} target="_blank" rel="noreferrer noopener"
@@ -63,6 +150,10 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   const [saved, setSaved] = useState<string[]>(own.map(s => s.project_id));
   const [draftSaved, setDraftSaved] = useState<string[]>(drafts.map(d => d.project_id));
   const [search, setSearch] = useState("");
+  const [columnFilters, setColumnFilters] = useState<ReportFilters>({});
+  const [reportSort, setReportSort] = useState<ReportSort | null>(null);
+  const [openFilter, setOpenFilter] = useState<{ key: ReportColumn; anchor: HTMLElement } | null>(null);
+  const closeFilter = useCallback(()=>setOpenFilter(null), []);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
   const { isLocked, countdown, closesAt, markClosed } = useScoringWindow(scoringWindow);
@@ -78,10 +169,42 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
     deletableProjects.every(p => selectedProjectIds.includes(p.id));
   const scoreMap = useMemo(() => new Map(summary.map(s => [s.project_id, s])), [summary]);
   const reasonMap = useMemo(() => new Map(reasonSummaries.map(s => [s.project_id, s.reasons])), [reasonSummaries]);
-  const visible = useMemo(() => projects.filter(p =>
-    (reasonFilter === "all" || (reasonFilter === "with" ? (reasonMap.get(p.id)?.length || 0) > 0 : !reasonMap.get(p.id)?.length)) &&
-    (p.id.toLowerCase().includes(search.toLowerCase()) || p.name.toLowerCase().includes(search.toLowerCase()))
-  ), [projects, search, reasonFilter, reasonMap]);
+  const reportRows = useMemo<ReportRow[]>(() => projects.map(project => {
+    const score = scoreMap.get(project.id);
+    return { project, cells: {
+      project: project.id + " · " + project.name,
+      link: project.project_url ? "มีลิงก์" : "ยังไม่มีลิงก์",
+      category_1: score ? Number(score.category_1) : null,
+      category_2: score ? Number(score.category_2) : null,
+      category_3: score ? Number(score.category_3) : null,
+      total: score ? total(score) : null,
+      judges: Number(score?.judge_count || 0),
+      reasons: reasonMap.get(project.id)?.length ? "มีเหตุผลประกอบ" : "ไม่มีเหตุผลประกอบ"
+    }};
+  }), [projects, scoreMap, reasonMap]);
+  const visible = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase();
+    const rows = reportRows.filter(({project, cells}) =>
+      (reasonFilter === "all" || (reasonFilter === "with" ? cells.reasons === "มีเหตุผลประกอบ" : cells.reasons === "ไม่มีเหตุผลประกอบ")) &&
+      (project.id.toLocaleLowerCase().includes(q) || project.name.toLocaleLowerCase().includes(q)) &&
+      reportColumns.every(({key}) => columnFilters[key] === undefined || columnFilters[key]!.includes(cells[key]))
+    );
+    if (reportSort) rows.sort((a,b) => {
+      const av = a.cells[reportSort.key], bv = b.cells[reportSort.key];
+      if (av === null || bv === null) return compareReportValues(av,bv);
+      return compareReportValues(av,bv) * (reportSort.direction === "asc" ? 1 : -1);
+    });
+    return rows.map(row=>row.project);
+  }, [reportRows, search, reasonFilter, columnFilters, reportSort]);
+  const filterCount = Object.values(columnFilters).filter(values=>values!==undefined).length;
+  const displayedColumns = reportColumns.filter(column=>column.key!=="reasons"||showReasons);
+  function filterButton(column: typeof reportColumns[number], mobile = false) {
+    const active = columnFilters[column.key] !== undefined;
+    const sorted = reportSort?.key === column.key;
+    return <button type="button" className={"excel-filter-trigger screen-only"+(active?" active":"")} aria-label={"กรอง "+column.label} aria-expanded={openFilter?.key===column.key} title={"กรอง "+column.label} onClick={e=>{const anchor=e.currentTarget;setOpenFilter(old=>old?.key===column.key&&old.anchor===anchor?null:{key:column.key,anchor});}}>
+      {mobile&&column.label}{sorted&&<span aria-hidden="true">{reportSort?.direction==="asc"?"↑":"↓"}</span>}{active?<Filter size={14}/>:<ChevronDown size={14}/>}
+    </button>;
+  }
   const current = projects.find(p => p.id === selected);
   const values = scores[selected] || blankSubScores();
   const parsedValues = values.map(group => group.map(v => v.trim() === "" ? NaN : Number(v)));
@@ -147,6 +270,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   }
   function switchTab(next: Tab) {
     if (next === tab) return;
+    setOpenFilter(null);
     setTab(next);
     window.scrollTo(0, 0);
   }
@@ -292,27 +416,29 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
           <div className="report-controls screen-only">
             <div className="report-search-row">
               <div className="searchbox"><Search size={17}/><input type="search" aria-label="ค้นหาผลงาน" placeholder="ค้นหาชื่อหรือรหัสผลงาน" value={search} onChange={e=>setSearch(e.target.value)}/></div>
-              <span className="filter-count">{visible.length} ผลงาน</span>
+              <span className="filter-count">{visible.length}/{projects.length} ผลงาน</span>
             </div>
+            <div className="excel-filter-toolbar">
+              <span>{filterCount ? `กรอง ${filterCount} คอลัมน์` : "เลือกกรองจากหัวคอลัมน์"}{reportSort?" · กำลังเรียงข้อมูล":""}</span>
+              <button type="button" className="btn outline" disabled={!filterCount&&!reportSort&&!search&&reasonFilter==="all"} onClick={()=>{setColumnFilters({});setReportSort(null);setSearch("");setReasonFilter("all");setOpenFilter(null);}}>ล้างตัวกรองทั้งหมด</button>
+            </div>
+            <div className="excel-mobile-filters">{displayedColumns.map(column=><span key={column.key}>{filterButton(column,true)}</span>)}</div>
             <details className="collapse collapse-arrow report-filters">
               <summary className="collapse-title">ตัวกรองรายงาน{(reasonFilter!=="all"||showReasons)&&<span>กำลังใช้</span>}</summary>
               <div className="collapse-content filter-bar">
                 <label className="reason-filter">กรองเหตุผล<select value={reasonFilter} onChange={e=>setReasonFilter(e.target.value as typeof reasonFilter)}>
                   <option value="all">ทุกผลงาน</option><option value="with">มีเหตุผลประกอบ</option><option value="without">ไม่มีเหตุผลประกอบ</option>
                 </select></label>
-                <label className="reason-toggle"><input type="checkbox" checked={showReasons} onChange={e=>setShowReasons(e.target.checked)}/> แสดงเหตุผลในรายงาน</label>
+                <label className="reason-toggle"><input type="checkbox" checked={showReasons} onChange={e=>{setShowReasons(e.target.checked);if(!e.target.checked){setColumnFilters(old=>({...old,reasons:undefined}));setReportSort(old=>old?.key==="reasons"?null:old);setOpenFilter(null);}}}/> แสดงเหตุผลในรายงาน</label>
               </div>
             </details>
           </div>
           <div className="panel table-panel"><div className="table-scroll">
             <table className="score-table" role="table" aria-label="ผลคะแนนที่ส่งจริง">
               <thead role="rowgroup"><tr role="row">
-                <th role="columnheader" scope="col">ผลงาน</th><th role="columnheader" scope="col">ลิงก์ผลงาน</th>
-                <th role="columnheader" scope="col">ความน่าสนใจ <small>/300</small></th>
-                <th role="columnheader" scope="col">ความคิดสร้างสรรค์ <small>/300</small></th>
-                <th role="columnheader" scope="col">ความสมบูรณ์ <small>/300</small></th>
-                <th role="columnheader" scope="col">คะแนนรวม <small>/900</small></th><th role="columnheader" scope="col">กรรมการ</th>
-                {showReasons&&<th role="columnheader" scope="col" className="report-reasons-col">เหตุผลประกอบคะแนน (ไม่ระบุชื่อ)</th>}
+                {displayedColumns.map(column=><th key={column.key} role="columnheader" scope="col" className={column.key==="reasons"?"report-reasons-col":undefined} aria-sort={reportSort?.key===column.key?(reportSort.direction==="asc"?"ascending":"descending"):undefined}>
+                  {column.label} {"unit" in column&&<small>{column.unit}</small>} {filterButton(column)}
+                </th>)}
               </tr></thead>
               <tbody role="rowgroup">{visible.map(p=>{
                 const s=scoreMap.get(p.id);
@@ -329,8 +455,14 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 </tr>;
               })}</tbody>
             </table>
-            {!visible.length&&<div className="empty-state">ไม่พบผลงานที่ค้นหา</div>}
+            {!visible.length&&<div className="empty-state">ไม่พบผลงานที่ตรงกับตัวกรอง</div>}
           </div></div>
+          {openFilter&&<ReportFilterMenu key={openFilter.key} column={reportColumns.find(c=>c.key===openFilter.key)!} anchor={openFilter.anchor}
+            options={[...new Set(reportRows.map(row=>row.cells[openFilter.key]))].sort(compareReportValues)}
+            selected={columnFilters[openFilter.key]} sort={reportSort}
+            onApply={values=>setColumnFilters(old=>({...old,[openFilter.key]:values}))}
+            onSort={direction=>setReportSort(direction?{key:openFilter.key,direction}:null)}
+            onClose={closeFilter}/>}
           <p className="report-note">รายงานรวมเฉพาะคะแนนที่ส่งจริง รวมคะแนนแบบเดิมตามยอดที่บันทึก และแสดงเหตุผลแบบไม่ระบุชื่อเมื่อเปิดตัวเลือก</p>
         </>}
 
