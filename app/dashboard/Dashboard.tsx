@@ -2,7 +2,8 @@
 
 import { useMemo, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
-import { BarChart3, ClipboardPenLine, Settings2, LogOut, Trophy, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ArrowRight, AlertCircle, LayoutDashboard, ExternalLink } from "lucide-react";
+import FloatingScoreSheet from "./FloatingScoreSheet";
+import { BarChart3, ClipboardPenLine, Settings2, LogOut, MessagesSquare, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ArrowRight, AlertCircle, LayoutDashboard, ExternalLink } from "lucide-react";
 import type { Project, OwnScore, ScoreDraft, Summary, JudgeProgress, ReasonSummary } from "@/lib/db";
 import { RUBRIC, isValidSubScores, isValidDraftSubScores, JUDGE_COUNT } from "@/lib/rubric";
 
@@ -160,7 +161,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
 
   return <div className="dashboard">
     <aside className="sidebar screen-only">
-      <div className="side-brand"><div className="brand-icon"><Trophy size={21}/></div>ST-COMPET</div>
+      <div className="side-brand"><div className="brand-icon"><MessagesSquare size={21}/></div>ST-COMPET</div>
       <nav className="side-nav" aria-label="เมนูหลัก">
         {navItems.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={tab===id?"page":undefined} onClick={()=>switchTab(id)}><Icon size={18}/> {label}</button>)}
       </nav>
@@ -172,8 +173,8 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
 
     <main className="main-content">
       <header className="topbar screen-only">
-        <div className="mobile-brand"><Trophy size={18}/> ST-COMPET</div>
-        <div className="top-title">ระบบจัดการคะแนนการแข่งขัน</div>
+        <div className="mobile-brand"><MessagesSquare size={18}/> <span>ST-COMPET<small>ประกวด SillyTavern</small></span></div>
+        <div className="top-title">การประกวดผลงาน SillyTavern</div>
         <div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:<span className="live-dot"/>}{isLocked?"ปิดรับคะแนนแล้ว":"เปิดรับคะแนน"}</div>
         <button className="btn mobile-signout" type="button" aria-label="ออกจากระบบ" title="ออกจากระบบ" onClick={()=>signOut({callbackUrl:"/"})}><LogOut size={18}/></button>
       </header>
@@ -184,6 +185,16 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
         {tab!=="judge"&&feedback}
         {tab==="board"&&<>
           <div className="page-heading"><div><h1>กระดานกรรมการวันนี้</h1><p>{new Intl.DateTimeFormat("th-TH",{timeZone:"Asia/Bangkok",day:"numeric",month:"long",year:"numeric"}).format(new Date())}</p></div></div>
+          <div className="board-layout">
+          <section className="personal-score card-surface">
+            <h2>ผลงานที่คุณส่งคะแนนแล้ว</h2>
+            <p className="personal-total">{completed}<span> / {projects.length} ผลงาน</span></p>
+            <progress aria-label="ผลงานที่คุณส่งคะแนนแล้ว" value={completed} max={projects.length || 1}/>
+            {projects.length>0&&<button className="btn board-action" onClick={()=>switchTab("judge")}>
+              {isLocked || completed===projects.length ? "ดูคะแนนของฉัน" : "ไปลงคะแนน"} <ArrowRight size={17}/>
+            </button>}
+          </section>
+          <div>
           <section className="panel today-board"><div className="panel-head today-board-head"><h2>บันทึกคะแนนวันนี้</h2><strong>{submittedToday}/{progress.length} คน</strong></div>
             <div className="today-judges">{judges.map(j=><div className="today-judge" key={j.username}>
               <div className={"today-person-icon "+(j.today_count>0?"today-person-done":"")}>{j.display_name.slice(0,1).toUpperCase()}</div>
@@ -192,6 +203,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
             </div>)}</div>
           </section>
           <p className="report-note">นับผลงานที่ส่งหรือแก้คะแนนวันนี้ตามเวลาประเทศไทย</p>
+          </div></div>
         </>}
 
         {tab==="judge"&&<>
@@ -206,7 +218,8 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong></div>{draftSaved.includes(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
               </button>)}</div>
             </section>}
-            <section className="panel editor-panel">{current?<><div className="editor-top"><div><div className="inline-meta"><span className="tag">{current.id}</span><ProjectLink project={current}/></div><h2 ref={editorHeading} tabIndex={-1}>{current.name}</h2></div><span className={"entry-state "+(saved.includes(selected)&&!draftSaved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"ฉบับร่าง":saved.includes(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span></div>
+            {current ? <FloatingScoreSheet projectName={current.name} projectLink={<ProjectLink project={current}/>}>
+            <section className="panel editor-panel"><div className="editor-top"><div><div className="inline-meta"><span className="tag">{current.id}</span><ProjectLink project={current}/></div><h2 ref={editorHeading} tabIndex={-1}>{current.name}</h2></div><span className={"entry-state "+(saved.includes(selected)&&!draftSaved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"ฉบับร่าง":saved.includes(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span></div>
               {oldScore&&<div className="rubric-legacy-note" role="note"><AlertCircle size={18}/> ผลงานนี้เคยให้คะแนนแบบรวมหมวดแล้ว ({oldScore.category_1} + {oldScore.category_2} + {oldScore.category_3} คะแนน) คะแนนเก่ายังเก็บไว้และถูกนำมารวมในคะแนนเต็ม 900 ตามยอดเดิม โดยไม่เปลี่ยนข้อมูล หากต้องการให้คะแนนตามเกณฑ์ย่อยใหม่จึงค่อยลงครบ 18 ข้อ</div>}
               <div className="rubric-progress"><strong>กรอกแล้ว {filledCount}/18 ข้อ</strong> <span>ข้อละ 0–10 คะแนน</span></div>
               <div className="score-fields">
@@ -247,7 +260,8 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
               {feedback}
               {isLocked?<p className="hint"><Lock size={15}/> ปิดรับคะแนนแล้ว</p>:<p className="hint">รายงานใช้เฉพาะคะแนนที่ส่งจริง</p>}
               {nextProject&&<button className="next-link" onClick={()=>{selectProject(nextProject.id);editorHeading.current?.focus();}}>ไปยังผลงานที่ยังไม่ได้ให้คะแนน <ArrowRight size={16}/></button>}
-            </>:<div className="empty-state">ยังไม่มีผลงานในระบบ กรุณาให้แอดมินเพิ่มผลงาน</div>}</section>
+            </section>
+            </FloatingScoreSheet> : <div className="panel empty-state">ยังไม่มีผลงานในระบบ กรุณาให้แอดมินเพิ่มผลงาน</div>}
           </div>
         </>}
 
