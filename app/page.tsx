@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { Trophy, ShieldCheck, LockKeyhole } from "lucide-react";
+import { Trophy } from "lucide-react";
 
 export default function Home() {
   const router = useRouter();
@@ -25,15 +25,13 @@ export default function Home() {
   }
   return <main className="login-wrap"><div className="login-card">
     <div className="brand-badge"><Trophy size={27}/></div>
-    <div className="eyebrow">JUDGING WORKSPACE</div>
-    <h1>ST-COMPET<span className="brand-dot">.</span></h1>
-    <p className="muted">พื้นที่ลงคะแนนสำหรับคณะกรรมการและผู้จัดการแข่งขันเท่านั้น</p>
-    <div className="login-points"><div><ShieldCheck size={18}/> เฉพาะบัญชีกรรมการที่ได้รับอนุญาต</div><div><LockKeyhole size={18}/> คะแนนไม่เปิดเผยต่อผู้เข้าแข่งขัน</div></div>
+    <h1>ST-COMPET</h1>
+    <p>เข้าสู่ระบบสำหรับกรรมการและผู้จัดการแข่งขัน</p>
     <form onSubmit={login} className="login-form">
       <label htmlFor="username">ชื่อผู้ใช้</label>
-      <input id="username" autoComplete="username" required value={username} onChange={e=>setUsername(e.target.value)} placeholder="เช่น Valtia"/>
+      <input id="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={e=>setUsername(e.target.value)}/>
       <label htmlFor="password">รหัสผ่าน</label>
-      <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="กรอกรหัสผ่านของคุณ"/>
+      <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
       {error&&<div className="login-error" role="alert">{error}</div>}
       <button className="btn primary login-btn" disabled={busy} type="submit">{busy?"กำลังเข้าสู่ระบบ...":"เข้าสู่ระบบ"}</button>
     </form>

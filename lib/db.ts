@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+import { parseProjectUrl } from "./project-url";
 
 let client: DatabaseSync | undefined;
 
@@ -16,14 +17,23 @@ export function db(): DatabaseSync {
     connection.exec("PRAGMA busy_timeout = 5000;");
     const schema = readFileSync(resolve(process.cwd(), "db/schema.sql"), "utf8");
     connection.exec(schema);
-    // Preserve scores on existing installations. SQLite CREATE TABLE IF NOT EXISTS
-    // does not add columns to old tables, so add rubric fields on first startup.
+    // CREATE TABLE IF NOT EXISTS leaves existing tables unchanged.
     connection.exec("BEGIN IMMEDIATE");
     try {
       for (const table of ["scores", "score_history"]) {
         const existing = connection.prepare(`PRAGMA table_info(${table})`).all();
         if (!existing.some(col => col.name === "sub_scores")) {
           connection.exec(`ALTER TABLE ${table} ADD COLUMN sub_scores TEXT`);
+        }
+      }
+      const projectColumns = connection.prepare("PRAGMA table_info(projects)").all();
+      if (!projectColumns.some(col => col.name === "project_url")) {
+        connection.exec("ALTER TABLE projects ADD COLUMN project_url TEXT");
+        const legacyProjects = connection.prepare("SELECT id, group_name FROM projects").all() as { id: string; group_name: string }[];
+        const updateProject = connection.prepare("UPDATE projects SET project_url = ? WHERE id = ?");
+        for (const project of legacyProjects) {
+          const url = parseProjectUrl(project.group_name);
+          if (url) updateProject.run(url, project.id);
         }
       }
       connection.exec("COMMIT");
@@ -37,7 +47,7 @@ export function db(): DatabaseSync {
   return client;
 }
 
-export type Project = { id: string; name: string; group_name: string; has_scoring_data: number };
+export type Project = { id: string; name: string; project_url: string | null; has_scoring_data: number };
 export type ScoreDraft = { project_id: string; sub_scores: string; reason: string };
 export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string; sub_scores: string | null };
 export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };

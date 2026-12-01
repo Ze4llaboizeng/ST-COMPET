@@ -9,7 +9,7 @@ export default async function DashboardPage() {
   const actor = await getActor();
   if (!actor) redirect("/");
   const sql = db();
-  const projects = sql.prepare(`SELECT p.id, p.name, p.group_name,
+  const projects = sql.prepare(`SELECT p.id, p.name, p.project_url,
   CASE WHEN EXISTS (SELECT 1 FROM scores s WHERE s.project_id = p.id)
      OR EXISTS (SELECT 1 FROM score_history h WHERE h.project_id = p.id)
      OR EXISTS (SELECT 1 FROM score_drafts d WHERE d.project_id = p.id)

@@ -3,6 +3,7 @@ import { getActor } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import { deleteProjectsSafely } from "@/lib/project-deletion";
+import { parseProjectUrl } from "@/lib/project-url";
 
 export const runtime = "nodejs";
 export async function POST(req: Request) {
@@ -15,11 +16,16 @@ export async function POST(req: Request) {
       case "project": {
         const id = String(body.id || "").trim().toUpperCase();
         const name = String(body.name || "").trim();
-        const group = String(body.group || "ทั่วไป").trim();
-        if (!/^[A-Z0-9_-]{1,20}$/.test(id) || !name || name.length > 120 || group.length > 80 || !group) throw new Error("ข้อมูลผลงานไม่ถูกต้อง");
-        sql.prepare(`INSERT INTO projects (id, name, group_name) VALUES (?, ?, ?)
-          ON CONFLICT (id) DO UPDATE SET name = excluded.name, group_name = excluded.group_name`)
-          .run(id, name, group);
+        if (!/^[A-Z0-9_-]{1,20}$/.test(id) || !name || name.length > 120) throw new Error("ข้อมูลผลงานไม่ถูกต้อง");
+        const linkError = "ลิงก์ผลงานต้องเป็น URL ที่ขึ้นต้นด้วย http:// หรือ https:// และไม่มีชื่อผู้ใช้หรือรหัสผ่าน";
+        if (body.url !== undefined && typeof body.url !== "string") throw new Error(linkError);
+        const value = (body.url ?? "").trim();
+        const projectUrl = parseProjectUrl(value);
+        if (value && !projectUrl) throw new Error(linkError);
+        sql.prepare(`INSERT INTO projects (id, name, project_url) VALUES (?, ?, ?)
+          ON CONFLICT (id) DO UPDATE SET name = excluded.name,
+          project_url = CASE WHEN ? THEN excluded.project_url ELSE projects.project_url END`)
+          .run(id, name, projectUrl, Number(body.url !== undefined));
         break;
       }
       case "deleteProject": {
