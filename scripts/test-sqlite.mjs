@@ -5,12 +5,22 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { RUBRIC, isValidSubScores, isValidDraftSubScores, calculateCategoryTotals, MAX_PANEL_TOTAL } from "../lib/rubric.ts";
 import { deleteProjectsSafely } from "../lib/project-deletion.ts";
+import { readScoringWindow } from "../lib/scoring-window.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "st-compet-test-"));
 const db = new DatabaseSync(join(tmp, "test.sqlite"));
 try {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(readFileSync(resolve(process.cwd(), "db/schema.sql"), "utf8"));
+  assert.equal(readScoringWindow(db).locked, false);
+  db.prepare("UPDATE settings SET closes_at=1000 WHERE id=1").run();
+  assert.equal(readScoringWindow(db, 999).locked, false);
+  assert.equal(readScoringWindow(db, 1000).locked, true);
+  assert.equal(readScoringWindow(db, 1001).locked, true);
+  db.prepare("UPDATE settings SET locked=1 WHERE id=1").run();
+  assert.equal(readScoringWindow(db, 999).locked, true);
+  db.prepare("UPDATE settings SET locked=0, closes_at=NULL WHERE id=1").run();
+  assert.equal(readScoringWindow(db).locked, false);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM projects").get().count, 11);
   assert.equal(RUBRIC.length, 3);
   assert.deepEqual(RUBRIC.map(group => group.criteria.length), [6, 6, 6]);

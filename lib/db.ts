@@ -36,6 +36,9 @@ export function db(): DatabaseSync {
           if (url) updateProject.run(url, project.id);
         }
       }
+      if (!connection.prepare("PRAGMA table_info(settings)").all().some(col => col.name === "closes_at")) {
+        connection.exec("ALTER TABLE settings ADD COLUMN closes_at INTEGER");
+      }
       connection.exec("COMMIT");
     } catch (error) {
       connection.exec("ROLLBACK");

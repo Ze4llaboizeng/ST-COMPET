@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getActor } from "@/lib/auth";
 import { db, type Project, type OwnScore, type ScoreDraft, type Summary, type JudgeProgress, type ReasonSummary } from "@/lib/db";
 import Dashboard from "./Dashboard";
+import { readScoringWindow } from "@/lib/scoring-window";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +24,6 @@ export default async function DashboardPage() {
     SUM(category_2) AS category_2,
     SUM(category_3) AS category_3,
     COUNT(*) AS judge_count FROM scores GROUP BY project_id`).all().map(row => ({ ...row })) as unknown as Summary[];
-  const settings = sql.prepare("SELECT locked FROM settings WHERE id = 1").get();
   const progress = sql.prepare(`SELECT u.username, u.display_name, u.role,
     (SELECT COUNT(*) FROM scores s WHERE s.username = u.username) AS completed,
     (SELECT COUNT(DISTINCT h.project_id) FROM score_history h WHERE h.username = u.username
@@ -42,5 +42,5 @@ export default async function DashboardPage() {
   const reasonSummaries: ReasonSummary[] = [...groups].map(([project_id, reasons]) => ({ project_id, reasons }));
   return <Dashboard actor={actor} projects={projects} own={own} drafts={drafts}
     summary={summary} progress={progress} reasonSummaries={reasonSummaries}
-    locked={Boolean(settings?.locked)} />;
+    scoringWindow={readScoringWindow(sql)} />;
 }

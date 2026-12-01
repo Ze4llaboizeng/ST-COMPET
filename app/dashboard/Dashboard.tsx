@@ -3,12 +3,14 @@
 import { useMemo, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
 import FloatingScoreSheet from "./FloatingScoreSheet";
+import { useScoringWindow } from "./useScoringWindow";
+import type { ScoringWindow } from "@/lib/scoring-window";
 import { BarChart3, ClipboardPenLine, Settings2, LogOut, MessagesSquare, CheckCircle2, Clock3, Lock, Unlock, Plus, Trash2, Search, Printer, ArrowRight, AlertCircle, LayoutDashboard, ExternalLink } from "lucide-react";
 import type { Project, OwnScore, ScoreDraft, Summary, JudgeProgress, ReasonSummary } from "@/lib/db";
 import { RUBRIC, isValidSubScores, isValidDraftSubScores, JUDGE_COUNT } from "@/lib/rubric";
 
 type Actor = { username: string; displayName: string; role: "admin" | "judge" };
-type Props = { actor: Actor; projects: Project[]; own: OwnScore[]; drafts: ScoreDraft[]; summary: Summary[]; progress: JudgeProgress[]; reasonSummaries: ReasonSummary[]; locked: boolean };
+type Props = { actor: Actor; projects: Project[]; own: OwnScore[]; drafts: ScoreDraft[]; summary: Summary[]; progress: JudgeProgress[]; reasonSummaries: ReasonSummary[]; scoringWindow: ScoringWindow };
 type Tab = "board" | "judge" | "report" | "admin";
 const navigation = [
   { id: "board", label: "วันนี้", icon: LayoutDashboard },
@@ -45,7 +47,7 @@ function ProjectLink({ project }: { project: Project }) {
     aria-label={`เปิดผลงาน ${project.name} ในแท็บใหม่`}>เปิดผลงาน <ExternalLink size={14} aria-hidden="true"/></a>;
 }
 
-export default function Dashboard({ actor, projects, own, drafts, summary, progress, reasonSummaries, locked }: Props) {
+export default function Dashboard({ actor, projects, own, drafts, summary, progress, reasonSummaries, scoringWindow }: Props) {
   const [tab, setTab] = useState<Tab>("board");
   const [selected, setSelected] = useState(projects[0]?.id || "");
   const [scores, setScores] = useState<Record<string, string[][]>>(() => ({
@@ -63,7 +65,8 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
-  const [isLocked, setIsLocked] = useState(locked);
+  const { isLocked, countdown, closesAt, markClosed } = useScoringWindow(scoringWindow);
+  const windowLabel = isLocked ? "ปิดรับคะแนนแล้ว" : countdown ? `เหลือ ${countdown}` : "เปิดรับคะแนน";
   const [projectForm, setProjectForm] = useState({id: "", name: "", url: ""});
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [accountForm, setAccountForm] = useState({ username: "", displayName: "", password: "" });
@@ -105,6 +108,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
     try {
       const response = await fetch(endpoint, { method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
       const json = await response.json();
+      if (response.status === 423) markClosed();
       if (!response.ok) throw new Error(json.error || "เกิดข้อผิดพลาด");
       return true;
     } catch (error) {
@@ -175,7 +179,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       <header className="topbar screen-only">
         <div className="mobile-brand"><MessagesSquare size={18}/> <span>ST-COMPET<small>ประกวด SillyTavern</small></span></div>
         <div className="top-title">การประกวดผลงาน SillyTavern</div>
-        <div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:<span className="live-dot"/>}{isLocked?"ปิดรับคะแนนแล้ว":"เปิดรับคะแนน"}</div>
+        <div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:countdown?<Clock3 size={14}/>:<span className="live-dot"/>}{windowLabel}</div>
         <button className="btn mobile-signout" type="button" aria-label="ออกจากระบบ" title="ออกจากระบบ" onClick={()=>signOut({callbackUrl:"/"})}><LogOut size={18}/></button>
       </header>
       <nav className="mobile-tabs screen-only" aria-label="เมนูหลัก">
@@ -184,12 +188,17 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       <div className="content">
         {tab!=="judge"&&feedback}
         {tab==="board"&&<>
-          <div className="page-heading"><div><h1>กระดานกรรมการวันนี้</h1><p>{new Intl.DateTimeFormat("th-TH",{timeZone:"Asia/Bangkok",day:"numeric",month:"long",year:"numeric"}).format(new Date())}</p></div></div>
           <div className="board-layout">
           <section className="personal-score card-surface">
-            <h2>ผลงานที่คุณส่งคะแนนแล้ว</h2>
-            <p className="personal-total">{completed}<span> / {projects.length} ผลงาน</span></p>
-            <progress aria-label="ผลงานที่คุณส่งคะแนนแล้ว" value={completed} max={projects.length || 1}/>
+            <div className="board-title">
+              <p>{new Intl.DateTimeFormat("th-TH",{timeZone:"Asia/Bangkok",day:"numeric",month:"long",year:"numeric"}).format(new Date())}</p>
+              <h1>กระดานกรรมการวันนี้</h1>
+            </div>
+            <div className="board-progress">
+              <h2>ผลงานที่คุณส่งคะแนนแล้ว</h2>
+              <p className="personal-total">{completed}<span> / {projects.length} ผลงาน</span></p>
+              <progress aria-label="ผลงานที่คุณส่งคะแนนแล้ว" value={completed} max={projects.length || 1}/>
+            </div>
             {projects.length>0&&<button className="btn board-action" onClick={()=>switchTab("judge")}>
               {isLocked || completed===projects.length ? "ดูคะแนนของฉัน" : "ไปลงคะแนน"} <ArrowRight size={17}/>
             </button>}
@@ -218,10 +227,18 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong></div>{draftSaved.includes(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
               </button>)}</div>
             </section>}
-            {current ? <FloatingScoreSheet projectName={current.name} projectLink={<ProjectLink project={current}/>}>
-            <section className="panel editor-panel"><div className="editor-top"><div><div className="inline-meta"><span className="tag">{current.id}</span><ProjectLink project={current}/></div><h2 ref={editorHeading} tabIndex={-1}>{current.name}</h2></div><span className={"entry-state "+(saved.includes(selected)&&!draftSaved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"ฉบับร่าง":saved.includes(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span></div>
+            {current ? <FloatingScoreSheet projectName={current.name} timeLabel={countdown || isLocked ? windowLabel : null} projectLink={<ProjectLink project={current}/>}
+              heading={<div className="sheet-title">
+                <div className="inline-meta"><span className="tag">{current.id}</span>
+                  <span className={"entry-state "+(saved.includes(selected)&&!draftSaved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"ฉบับร่าง":saved.includes(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span>
+                </div>
+                <h2 ref={editorHeading} tabIndex={-1}>{current.name}</h2>
+              </div>}>
+            <section className="panel editor-panel">
               {oldScore&&<div className="rubric-legacy-note" role="note"><AlertCircle size={18}/> ผลงานนี้เคยให้คะแนนแบบรวมหมวดแล้ว ({oldScore.category_1} + {oldScore.category_2} + {oldScore.category_3} คะแนน) คะแนนเก่ายังเก็บไว้และถูกนำมารวมในคะแนนเต็ม 900 ตามยอดเดิม โดยไม่เปลี่ยนข้อมูล หากต้องการให้คะแนนตามเกณฑ์ย่อยใหม่จึงค่อยลงครบ 18 ข้อ</div>}
-              <div className="rubric-progress"><strong>กรอกแล้ว {filledCount}/18 ข้อ</strong> <span>ข้อละ 0–10 คะแนน</span></div>
+              <div className="rubric-progress"><strong>กรอกแล้ว {filledCount}/18 ข้อ</strong> <span>ข้อละ 0–10 คะแนน</span>
+                <progress value={filledCount} max={18} aria-label="ความคืบหน้าในการกรอกคะแนน"/>
+              </div>
               <div className="score-fields">
                 {RUBRIC.map((group, groupIndex) => <details className="collapse collapse-arrow rubric-group" key={groupIndex} open={groupIndex===0}>
                   <summary className="collapse-title rubric-group-heading">
@@ -259,7 +276,11 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
               <div className="score-footer"><div><span>{filledCount<18?"คะแนนชั่วคราว":"คะแนนรวมของคุณ"}</span><strong>{currentTotal} <small>/ 180</small></strong></div><div className="score-actions"><button disabled={busy||isLocked} className="btn outline" onClick={saveDraft}>บันทึกฉบับร่าง</button><button disabled={busy||isLocked} className="btn primary" onClick={save}>{busy?"กำลังบันทึก…":saved.includes(selected)?"อัปเดตคะแนน":"ส่งคะแนนจริง"}</button></div></div>
               {feedback}
               {isLocked?<p className="hint"><Lock size={15}/> ปิดรับคะแนนแล้ว</p>:<p className="hint">รายงานใช้เฉพาะคะแนนที่ส่งจริง</p>}
-              {nextProject&&<button className="next-link" onClick={()=>{selectProject(nextProject.id);editorHeading.current?.focus();}}>ไปยังผลงานที่ยังไม่ได้ให้คะแนน <ArrowRight size={16}/></button>}
+              {nextProject&&<button className="next-link" onClick={e=>{
+                selectProject(nextProject.id);
+                const heading = e.currentTarget.ownerDocument.querySelector<HTMLElement>(".floating-sheet header strong");
+                (heading ?? editorHeading.current)?.focus();
+              }}>ไปยังผลงานที่ยังไม่ได้ให้คะแนน <ArrowRight size={16}/></button>}
             </section>
             </FloatingScoreSheet> : <div className="panel empty-state">ยังไม่มีผลงานในระบบ กรุณาให้แอดมินเพิ่มผลงาน</div>}
           </div>
@@ -315,7 +336,26 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
 
         {tab==="admin"&&actor.role==="admin"&&<>
           <div className="page-heading"><h1>จัดการระบบ</h1></div>
-          <section className="panel admin-section"><div className="admin-section-title"><div><h2>สถานะการลงคะแนน</h2><p>เมื่อปิดรับคะแนน กรรมการทุกคนจะไม่สามารถส่งหรือแก้คะแนนได้</p></div><button disabled={busy} className={"btn "+(isLocked?"primary":"outline")} onClick={()=>adminAction({action:"lock",locked:!isLocked})}>{isLocked?<Unlock size={17}/>:<Lock size={17}/>} {isLocked?"เปิดรับคะแนนอีกครั้ง":"ปิดรับคะแนน"}</button></div><div className="admin-stats"><span>กรรมการให้ครบแล้ว <b>{allFinished}/{progress.length}</b></span><span>ผลงานทั้งหมด <b>{projects.length}</b></span></div></section>
+          <section className="panel admin-section">
+            <div className="admin-section-title"><div><h2>สถานะการลงคะแนน</h2><p>เมื่อถึงเวลาปิด ระบบจะหยุดรับทั้งคะแนนจริงและฉบับร่าง</p></div>
+              <button disabled={busy} className={"btn "+(isLocked?"primary":"outline")} onClick={()=>adminAction({action:"lock",locked:!isLocked})}>{isLocked?<Unlock size={17}/>:<Lock size={17}/>} {isLocked?"เปิดแบบไม่กำหนดเวลา":"ปิดรับคะแนนทันที"}</button>
+            </div>
+            <form className="deadline-form" onSubmit={e=>{
+              e.preventDefault();
+              const localTime = new FormData(e.currentTarget).get("deadline");
+              const deadline = Date.parse(localTime + "+07:00");
+              if (!Number.isFinite(deadline)) { setNotice({text:"กรุณาระบุวันและเวลาปิดรับคะแนน",bad:true}); return; }
+              void adminAction({ action:"lock", locked:false, closesAt:deadline });
+            }}>
+              <label>ปิดรับคะแนนวันที่ (เวลาไทย)
+                <input type="datetime-local" name="deadline" required key={closesAt}
+                  defaultValue={closesAt===null?"":new Date(closesAt+7*3600000).toISOString().slice(0,16)}/>
+              </label>
+              <button className="btn primary" disabled={busy}>{isLocked?"เปิดรับถึงเวลานี้":"บันทึกเวลาปิด"}</button>
+              {!isLocked&&closesAt!==null&&<button type="button" className="btn outline" disabled={busy} onClick={()=>adminAction({action:"lock",locked:false})}>ยกเลิกเวลาปิด</button>}
+            </form>
+            <div className="admin-stats"><span>กรรมการให้ครบแล้ว <b>{allFinished}/{progress.length}</b></span><span>ผลงานทั้งหมด <b>{projects.length}</b></span></div>
+          </section>
           <div className="admin-grid"><details className="panel admin-section collapse collapse-arrow">
             <summary className="collapse-title">จัดการผลงาน <span>{projects.length} ผลงาน</span></summary>
             <div className="collapse-content">

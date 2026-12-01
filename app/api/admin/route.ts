@@ -58,7 +58,12 @@ export async function POST(req: Request) {
       }
       case "lock": {
         if (typeof body.locked !== "boolean") throw new Error("สถานะไม่ถูกต้อง");
-        sql.prepare("UPDATE settings SET locked = ? WHERE id = 1").run(body.locked ? 1 : 0);
+        const closesAt = body.closesAt ?? null;
+        if (closesAt !== null && (body.locked || !Number.isSafeInteger(closesAt) ||
+          closesAt <= Date.now() || closesAt > 253402300799999)) {
+          throw new Error("กรุณาเลือกเวลาปิดรับคะแนนในอนาคต");
+        }
+        sql.prepare("UPDATE settings SET locked = ?, closes_at = ? WHERE id = 1").run(body.locked ? 1 : 0, closesAt);
         break;
       }
       default: throw new Error("ไม่รู้จักคำสั่ง");

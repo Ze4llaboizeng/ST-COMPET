@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { getActor } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { readScoringWindow } from "@/lib/scoring-window";
 import { calculateCategoryTotals, isValidSubScores } from "@/lib/rubric";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  if (!await getActor()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  return NextResponse.json(readScoringWindow(db()), { headers: { "Cache-Control": "private, no-store" } });
+}
 export async function POST(req: Request) {
   const actor = await getActor();
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -23,8 +30,7 @@ export async function POST(req: Request) {
     const sql = db();
     sql.exec("BEGIN IMMEDIATE");
     try {
-      const settings = sql.prepare("SELECT locked FROM settings WHERE id = 1").get();
-      if (settings?.locked) throw new Error("LOCKED");
+      if (readScoringWindow(sql).locked) throw new Error("LOCKED");
       if (!sql.prepare("SELECT id FROM projects WHERE id = ?").get(projectId)) throw new Error("PROJECT_NOT_FOUND");
       sql.prepare(`INSERT INTO scores (username, project_id, category_1, category_2, category_3, reason, sub_scores)
         VALUES (?, ?, ?, ?, ?, ?, ?)

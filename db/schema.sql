@@ -58,7 +58,8 @@ CREATE INDEX IF NOT EXISTS idx_score_history_user_day ON score_history (username
 
 CREATE TABLE IF NOT EXISTS settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
-  locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1))
+  locked INTEGER NOT NULL DEFAULT 0 CHECK (locked IN (0, 1)),
+  closes_at INTEGER
 );
 INSERT OR IGNORE INTO settings (id, locked) VALUES (1, 0);
 

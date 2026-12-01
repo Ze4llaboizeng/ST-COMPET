@@ -1,0 +1,7 @@
+{
+  "framework": "Next.js App Router",
+  "fonts": ["Inter", "IBM Plex Sans Thai"],
+  "palette": "Existing plum and lavender tokens in app/globals.css",
+  "motion": "CSS only",
+  "scope": "Judge dashboard and floating score sheet"
+}

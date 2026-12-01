@@ -1,0 +1,8 @@
+:root {
+  --space-sheet: clamp(16px, 2.4vw, 32px);
+  --space-row: 12px;
+  --text-sheet-title: clamp(22px, 3vw, 32px);
+  --text-criterion: 14px;
+  --radius-sheet: 16px;
+  --rule-sheet: 1px solid var(--line);
+}

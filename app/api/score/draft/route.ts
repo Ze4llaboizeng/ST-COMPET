@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getActor } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { readScoringWindow } from "@/lib/scoring-window";
 import { isValidDraftSubScores } from "@/lib/rubric";
 
 export const runtime = "nodejs";
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
   try {
     sql.exec("BEGIN IMMEDIATE");
     try {
-      if (sql.prepare("SELECT locked FROM settings WHERE id = 1").get()?.locked) throw new Error("LOCKED");
+      if (readScoringWindow(sql).locked) throw new Error("LOCKED");
       if (!sql.prepare("SELECT id FROM projects WHERE id = ?").get(projectId)) throw new Error("NOT_FOUND");
       // This intentionally writes only score_drafts, never scores or score_history.
       sql.prepare(`INSERT INTO score_drafts (username, project_id, sub_scores, reason)

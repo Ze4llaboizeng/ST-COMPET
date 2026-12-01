@@ -10,10 +10,12 @@ type PipHost = Window & {
   };
 };
 
-export default function FloatingScoreSheet({ children, projectName, projectLink }: {
+export default function FloatingScoreSheet({ children, projectName, projectLink, timeLabel, heading }: {
   children: ReactNode;
   projectName: string;
   projectLink: ReactNode;
+  timeLabel: string | null;
+  heading: ReactNode;
 }) {
   const [pip, setPip] = useState<Window | null>(null);
   const [message, setMessage] = useState("");
@@ -55,16 +57,19 @@ export default function FloatingScoreSheet({ children, projectName, projectLink 
   }
 
   return <div className="sheet-container">
+    <div className="sheet-cover">{heading}
     <div className="sheet-controls">
-      {pip && <span>{projectName} · {projectLink}</span>}
+      {projectLink}
       <button type="button" className="btn outline" ref={openButton} disabled={opening}
         onClick={pip ? () => pip.close() : openSheet}>
         <PictureInPicture2 size={17}/>{pip ? "ปิดหน้าต่างลอย" : "ลอยหน้าต่างคะแนน"}
       </button>
     </div>
     {message && <p role="status" className="sheet-message">{message}</p>}
+    </div>
     {pip ? createPortal(<main className="floating-sheet">
-      <header><strong>{projectName}</strong><button type="button" className="btn outline" onClick={()=>pip.close()}><X size={16}/> ปิด</button></header>
+      <header><strong tabIndex={-1}>{projectName}</strong>{timeLabel&&<span className="pip-time">{timeLabel}</span>}<button type="button" className="btn outline" onClick={()=>pip.close()}><X size={16}/> ปิด</button></header>
+      <div className="floating-project-link">{projectLink}</div>
       {children}
     </main>, pip.document.body) : children}
   </div>;
