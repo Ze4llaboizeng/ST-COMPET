@@ -50,6 +50,7 @@ const reportColumns = [
   { key: "category_3", label: "ความสมบูรณ์", numeric: true, unit: "/300" },
   { key: "total", label: "คะแนนรวม", numeric: true, unit: "/900" },
   { key: "judges", label: "กรรมการ", numeric: true },
+  { key: "status", label: "สถานะ", numeric: false },
   { key: "reasons", label: "เหตุผลประกอบคะแนน (ไม่ระบุชื่อ)", numeric: false }
 ] as const;
 type ReportColumn = typeof reportColumns[number]["key"];
@@ -64,7 +65,7 @@ function compareReportValues(a: ReportValue, b: ReportValue) {
   return typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "th", { numeric: true });
 }
 function reportValueLabel(key: ReportColumn, value: ReportValue) {
-  if (value === null) return "ยังไม่มีคะแนน";
+  if (value === null) return "ยังไม่มีข้อมูล / ถูกซ่อน";
   if (key === "judges") return value + "/" + JUDGE_COUNT;
   return typeof value === "number" ? fmt(value) : value;
 }
@@ -136,7 +137,7 @@ function ProjectLink({ project }: { project: Project }) {
 
 export default function Dashboard({ actor, projects, own, drafts, summary, progress, reasonSummaries, scoringWindow }: Props) {
   const [tab, setTab] = useState<Tab>("board");
-  const [selected, setSelected] = useState(projects[0]?.id || "");
+  const [selected, setSelected] = useState(projects.find(p=>!p.disqualified)?.id || "");
   const [scores, setScores] = useState<Record<string, string[][]>>(() => ({
     ...Object.fromEntries(own.map(s => [s.project_id, restoredSubScores(s)])),
     ...Object.fromEntries(drafts.map(d => [d.project_id, restoredDraft(d)]))
@@ -164,22 +165,24 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const projectIdInput = useRef<HTMLInputElement>(null);
 
+  const eligibleProjects = projects.filter(p=>!p.disqualified);
   const deletableProjects = projects.filter(p => !p.has_scoring_data);
   const allDeletableSelected = deletableProjects.length > 0 &&
     deletableProjects.every(p => selectedProjectIds.includes(p.id));
   const scoreMap = useMemo(() => new Map(summary.map(s => [s.project_id, s])), [summary]);
   const reasonMap = useMemo(() => new Map(reasonSummaries.map(s => [s.project_id, s.reasons])), [reasonSummaries]);
   const reportRows = useMemo<ReportRow[]>(() => projects.map(project => {
-    const score = scoreMap.get(project.id);
+    const score = project.disqualified ? undefined : scoreMap.get(project.id);
     return { project, cells: {
       project: project.id + " · " + project.name,
-      link: project.project_url ? "มีลิงก์" : "ยังไม่มีลิงก์",
+      link: project.disqualified ? null : project.project_url ? "มีลิงก์" : "ยังไม่มีลิงก์",
       category_1: score ? Number(score.category_1) : null,
       category_2: score ? Number(score.category_2) : null,
       category_3: score ? Number(score.category_3) : null,
       total: score ? total(score) : null,
-      judges: Number(score?.judge_count || 0),
-      reasons: reasonMap.get(project.id)?.length ? "มีเหตุผลประกอบ" : "ไม่มีเหตุผลประกอบ"
+      judges: project.disqualified ? null : Number(score?.judge_count || 0),
+      status: project.disqualified ? "ไม่ผ่านเงื่อนไข" : "มีสิทธิ์แข่งขัน",
+      reasons: project.disqualified ? null : reasonMap.get(project.id)?.length ? "มีเหตุผลประกอบ" : "ไม่มีเหตุผลประกอบ"
     }};
   }), [projects, scoreMap, reasonMap]);
   const visible = useMemo(() => {
@@ -190,6 +193,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       reportColumns.every(({key}) => columnFilters[key] === undefined || columnFilters[key]!.includes(cells[key]))
     );
     if (reportSort) rows.sort((a,b) => {
+      if (reportSort.key!=="status" && Boolean(a.project.disqualified)!==Boolean(b.project.disqualified)) return Number(a.project.disqualified)-Number(b.project.disqualified);
       const av = a.cells[reportSort.key], bv = b.cells[reportSort.key];
       if (av === null || bv === null) return compareReportValues(av,bv);
       return compareReportValues(av,bv) * (reportSort.direction === "asc" ? 1 : -1);
@@ -205,7 +209,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       {mobile&&column.label}{sorted&&<span aria-hidden="true">{reportSort?.direction==="asc"?"↑":"↓"}</span>}{active?<Filter size={14}/>:<ChevronDown size={14}/>}
     </button>;
   }
-  const current = projects.find(p => p.id === selected);
+  const current = eligibleProjects.find(p => p.id === selected);
   const values = scores[selected] || blankSubScores();
   const parsedValues = values.map(group => group.map(v => v.trim() === "" ? NaN : Number(v)));
   const categoryTotals = parsedValues.map(group => group.reduce((sum, v) => sum + (Number.isInteger(v) && v >= 0 && v <= 10 ? v : 0), 0));
@@ -214,9 +218,9 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
   const filledCount = filledByCategory.reduce((sum, count) => sum + count, 0);
   const oldScore = own.find(s => s.project_id === selected && !s.sub_scores);
   const completed = saved.length;
-  const allFinished = progress.filter(j => j.completed >= projects.length).length;
+  const allFinished = progress.filter(j => j.completed >= eligibleProjects.length).length;
   const submittedToday = progress.filter(j => j.today_count > 0).length;
-  const nextProject = projects.find(p => p.id !== selected && !saved.includes(p.id));
+  const nextProject = eligibleProjects.find(p => p.id !== selected && !saved.includes(p.id));
   const judges = useMemo(() => {
     const order = ["Valtia", "Zeallll", "Gaiglom", "POPKO", "JUDGE"];
     return [...progress].sort((a,b) => {
@@ -320,18 +324,18 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
             </div>
             <div className="board-progress">
               <h2>ผลงานที่คุณส่งคะแนนแล้ว</h2>
-              <p className="personal-total">{completed}<span> / {projects.length} ผลงาน</span></p>
-              <progress aria-label="ผลงานที่คุณส่งคะแนนแล้ว" value={completed} max={projects.length || 1}/>
+              <p className="personal-total">{completed}<span> / {eligibleProjects.length} ผลงาน</span></p>
+              <progress aria-label="ผลงานที่คุณส่งคะแนนแล้ว" value={completed} max={eligibleProjects.length || 1}/>
             </div>
-            {projects.length>0&&<button className="btn board-action" onClick={()=>switchTab("judge")}>
-              {isLocked || completed===projects.length ? "ดูคะแนนของฉัน" : "ไปลงคะแนน"} <ArrowRight size={17}/>
+            {eligibleProjects.length>0&&<button className="btn board-action" onClick={()=>switchTab("judge")}>
+              {isLocked || completed===eligibleProjects.length ? "ดูคะแนนของฉัน" : "ไปลงคะแนน"} <ArrowRight size={17}/>
             </button>}
           </section>
           <div>
           <section className="panel today-board"><div className="panel-head today-board-head"><h2>บันทึกคะแนนวันนี้</h2><strong>{submittedToday}/{progress.length} คน</strong></div>
             <div className="today-judges">{judges.map(j=><div className="today-judge" key={j.username}>
               <div className={"today-person-icon "+(j.today_count>0?"today-person-done":"")}>{j.display_name.slice(0,1).toUpperCase()}</div>
-              <div className="today-judge-info"><strong>{j.display_name}</strong><span>ให้คะแนนแล้ว {j.completed}/{projects.length} ผลงาน</span></div>
+              <div className="today-judge-info"><strong>{j.display_name}</strong><span>ให้คะแนนแล้ว {j.completed}/{eligibleProjects.length} ผลงาน</span></div>
               <span className={"today-state "+(j.today_count>0?"today-success":"today-pending")}>{j.today_count>0?<><CheckCircle2 size={15}/> วันนี้ {j.today_count} ผลงาน</>:<><Clock3 size={15}/> ยังไม่กรอกวันนี้</>}</span>
             </div>)}</div>
           </section>
@@ -342,12 +346,12 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
         {tab==="judge"&&<>
           <div className="page-heading"><h1>ลงคะแนนผลงาน</h1></div>
           <div className="judge-layout">
-            {projects.length>0&&<section className="panel project-list-panel"><div className="panel-head"><h2>เลือกผลงาน</h2><span>ส่งแล้ว {completed}/{projects.length}</span></div>
-              <div className="progress-track" aria-hidden="true"><div style={{width:`${completed/projects.length*100}%`}}/></div>
+            {eligibleProjects.length>0&&<section className="panel project-list-panel"><div className="panel-head"><h2>เลือกผลงาน</h2><span>ส่งแล้ว {completed}/{eligibleProjects.length}</span></div>
+              <div className="progress-track" aria-hidden="true"><div style={{width:`${completed/eligibleProjects.length*100}%`}}/></div>
               <select className="project-select" aria-label="เลือกผลงาน" value={selected} onChange={e=>selectProject(e.target.value)}>
-                {projects.map(p=><option key={p.id} value={p.id}>{p.id} · {p.name}{draftSaved.includes(p.id)?" (ฉบับร่าง)":saved.includes(p.id)?" (ส่งแล้ว)":""}</option>)}
+                {eligibleProjects.map(p=><option key={p.id} value={p.id}>{p.id} · {p.name}{draftSaved.includes(p.id)?" (ฉบับร่าง)":saved.includes(p.id)?" (ส่งแล้ว)":""}</option>)}
               </select>
-              <div className="project-list">{projects.map(p=><button key={p.id} className={"project-option "+(selected===p.id?"selected":"")} aria-pressed={selected===p.id} onClick={()=>selectProject(p.id)}>
+              <div className="project-list">{eligibleProjects.map(p=><button key={p.id} className={"project-option "+(selected===p.id?"selected":"")} aria-pressed={selected===p.id} onClick={()=>selectProject(p.id)}>
                 <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong></div>{draftSaved.includes(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
               </button>)}</div>
             </section>}
@@ -406,7 +410,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 (heading ?? editorHeading.current)?.focus();
               }}>ไปยังผลงานที่ยังไม่ได้ให้คะแนน <ArrowRight size={16}/></button>}
             </section>
-            </FloatingScoreSheet> : <div className="panel empty-state">ยังไม่มีผลงานในระบบ กรุณาให้แอดมินเพิ่มผลงาน</div>}
+            </FloatingScoreSheet> : <div className="panel empty-state">ไม่มีผลงานที่มีสิทธิ์ลงคะแนน</div>}
           </div>
         </>}
 
@@ -441,17 +445,18 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 </th>)}
               </tr></thead>
               <tbody role="rowgroup">{visible.map(p=>{
-                const s=scoreMap.get(p.id);
-                const reasons=reasonMap.get(p.id);
-                return <tr key={p.id} role="row">
+                const s=p.disqualified?undefined:scoreMap.get(p.id);
+                const reasons=p.disqualified?undefined:reasonMap.get(p.id);
+                return <tr key={p.id} role="row" className={p.disqualified?"disqualified-row":undefined}>
                   <td role="cell"><div className="report-project"><span className="report-id">{p.id}</span><strong>{p.name}</strong></div></td>
-                  <td role="cell"><ProjectLink project={p}/></td>
+                  <td role="cell">{p.disqualified?<span className="muted">—</span>:<ProjectLink project={p}/>}</td>
                   <td role="cell"><span className="mobile-cell-label" aria-hidden="true">น่าสนใจ /300</span>{s?fmt(Number(s.category_1)):"—"}</td>
                   <td role="cell"><span className="mobile-cell-label" aria-hidden="true">สร้างสรรค์ /300</span>{s?fmt(Number(s.category_2)):"—"}</td>
                   <td role="cell"><span className="mobile-cell-label" aria-hidden="true">สมบูรณ์ /300</span>{s?fmt(Number(s.category_3)):"—"}</td>
                   <td role="cell"><span className="mobile-cell-label" aria-hidden="true">รวม /900</span><strong className="total-cell">{s?fmt(total(s)):"—"}</strong></td>
-                  <td role="cell"><span className="mobile-cell-label" aria-hidden="true">กรรมการ</span><span className={"count-badge "+(s && Number(s.judge_count)>=JUDGE_COUNT?"complete":"")}>{s?.judge_count||0}/{JUDGE_COUNT}</span></td>
-                  {showReasons&&<td role="cell" className="reason-report-cell"><span className="mobile-cell-label" aria-hidden="true">เหตุผลประกอบคะแนน</span>{reasons?.length ? <ul>{reasons.map((text,i)=><li key={i}>{text}</li>)}</ul> : <span className="muted">ไม่ระบุเหตุผล</span>}</td>}
+                  <td role="cell"><span className="mobile-cell-label" aria-hidden="true">กรรมการ</span><span className={"count-badge "+(s && Number(s.judge_count)>=JUDGE_COUNT?"complete":"")}>{p.disqualified?"—":(s?.judge_count||0)+"/"+JUDGE_COUNT}</span></td>
+                  <td role="cell" className="eligibility-cell"><span className="mobile-cell-label" aria-hidden="true">สถานะ</span><span className={p.disqualified?"eligibility-badge disqualified":"eligibility-badge"}>{p.disqualified?"ไม่ผ่านเงื่อนไข":"มีสิทธิ์แข่งขัน"}</span></td>
+                  {showReasons&&<td role="cell" className="reason-report-cell"><span className="mobile-cell-label" aria-hidden="true">เหตุผลประกอบคะแนน</span>{p.disqualified?"—":reasons?.length ? <ul>{reasons.map((text,i)=><li key={i}>{text}</li>)}</ul> : <span className="muted">ไม่ระบุเหตุผล</span>}</td>}
                 </tr>;
               })}</tbody>
             </table>
@@ -463,7 +468,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
             onApply={values=>setColumnFilters(old=>({...old,[openFilter.key]:values}))}
             onSort={direction=>setReportSort(direction?{key:openFilter.key,direction}:null)}
             onClose={closeFilter}/>}
-          <p className="report-note">รายงานรวมเฉพาะคะแนนที่ส่งจริง รวมคะแนนแบบเดิมตามยอดที่บันทึก และแสดงเหตุผลแบบไม่ระบุชื่อเมื่อเปิดตัวเลือก</p>
+          <p className="report-note">รายงานรวมเฉพาะคะแนนที่ส่งจริงของผลงานที่มีสิทธิ์แข่งขัน ผลงานที่ไม่ผ่านเงื่อนไขจะซ่อนคะแนนและเหตุผลโดยไม่ลบข้อมูลเดิม</p>
         </>}
 
         {tab==="admin"&&actor.role==="admin"&&<>
@@ -507,8 +512,9 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 disabled={busy||Boolean(p.has_scoring_data)}
                 onChange={e=>setSelectedProjectIds(old=>e.target.checked?[...old,p.id]:old.filter(id=>id!==p.id))}/>
               <span className="mini-code">{p.id}</span>
-              <div><strong>{p.name}</strong><ProjectLink project={p}/>{p.has_scoring_data&&<small>มีข้อมูลคะแนนหรือฉบับร่าง (ป้องกันการลบ)</small>}</div>
+              <div><strong>{p.name}</strong><ProjectLink project={p}/>{p.disqualified?<small className="eligibility-badge disqualified">ไม่ผ่านเงื่อนไข</small>:null}{p.has_scoring_data&&<small>มีข้อมูลคะแนนหรือฉบับร่าง (ป้องกันการลบ)</small>}</div>
               <button disabled={busy} onClick={()=>{setProjectForm({id:p.id,name:p.name,url:p.project_url??""});projectIdInput.current?.focus();}}>แก้ไข</button>
+              <button type="button" className="eligibility-action" disabled={busy} onClick={()=>{if(window.confirm(p.disqualified?`คืนสิทธิ์ให้ ${p.id} ${p.name}? คะแนนเดิมจะแสดงอีกครั้ง`:`ตัดสิทธิ์ ${p.id} ${p.name}? คะแนนและเหตุผลจะถูกซ่อน แต่ข้อมูลเดิมไม่ถูกลบ`))void adminAction({action:"setDisqualified",id:p.id,disqualified:!p.disqualified});}}>{p.disqualified?"คืนสิทธิ์":"ตัดสิทธิ์"}</button>
               <button aria-label={`ลบ ${p.name}`} title={p.has_scoring_data?"ไม่สามารถลบผลงานที่มีคะแนนหรือประวัติได้":"ลบผลงานนี้"}
                 className="delete-btn" disabled={busy||Boolean(p.has_scoring_data)}
                 onClick={()=>{if(window.confirm(`ยืนยันลบ ${p.id} ${p.name}? ลบแล้วกู้คืนรายการไม่ได้`))adminAction({action:"deleteProject",id:p.id});}}>
@@ -526,7 +532,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
               <label>รหัสผ่านใหม่ (อย่างน้อย 12 ตัวอักษร)<input type="password" minLength={12} value={accountForm.password} onChange={e=>setAccountForm(x=>({...x,password:e.target.value}))} required autoComplete="new-password"/></label>
               <button disabled={busy} className="btn primary" type="submit"><Plus size={17}/> เพิ่ม / เปลี่ยนรหัส</button>
             </form>
-            <div className="admin-items">{progress.map(j=><div key={j.username}><div className="judge-avatar">{j.display_name.charAt(0).toUpperCase()}</div><div><strong>{j.display_name}</strong><small>{j.completed}/{projects.length} ผลงาน • @{j.username} • วันนี้ {j.today_count} ผลงาน</small></div><span className={"progress-dot "+(j.completed===projects.length?"complete":"")}/><button aria-label={`ถอดสิทธิ์ ${j.display_name}`} className="delete-btn" onClick={()=>{if(confirm(`ถอดกรรมการ ${j.display_name} และลบคะแนนทั้งหมดของกรรมการคนนี้?`))adminAction({action:"removeJudge",username:j.username});}}><Trash2 size={16}/></button></div>)}</div>
+            <div className="admin-items">{progress.map(j=><div key={j.username}><div className="judge-avatar">{j.display_name.charAt(0).toUpperCase()}</div><div><strong>{j.display_name}</strong><small>{j.completed}/{eligibleProjects.length} ผลงาน • @{j.username} • วันนี้ {j.today_count} ผลงาน</small></div><span className={"progress-dot "+(j.completed===eligibleProjects.length?"complete":"")}/><button aria-label={`ถอดสิทธิ์ ${j.display_name}`} className="delete-btn" onClick={()=>{if(confirm(`ถอดกรรมการ ${j.display_name} และลบคะแนนทั้งหมดของกรรมการคนนี้?`))adminAction({action:"removeJudge",username:j.username});}}><Trash2 size={16}/></button></div>)}</div>
             </div>
           </details></div>
         </>}

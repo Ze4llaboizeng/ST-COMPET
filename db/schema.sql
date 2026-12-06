@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT NOT NULL,
   group_name TEXT NOT NULL DEFAULT 'ทั่วไป',
   project_url TEXT,
+  disqualified INTEGER NOT NULL DEFAULT 0 CHECK (disqualified IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
