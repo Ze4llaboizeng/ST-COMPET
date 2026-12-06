@@ -14,7 +14,7 @@ export default function FloatingScoreSheet({ children, projectName, projectLink,
   children: ReactNode;
   projectName: string;
   projectLink: ReactNode;
-  timeLabel: string | null;
+  timeLabel: ReactNode;
   heading: ReactNode;
 }) {
   const [pip, setPip] = useState<Window | null>(null);

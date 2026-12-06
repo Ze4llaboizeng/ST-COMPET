@@ -58,4 +58,4 @@ export type ScoreDraft = { project_id: string; sub_scores: string; reason: strin
 export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string; sub_scores: string | null };
 export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };
 export type ReasonSummary = { project_id: string; reasons: string[] };
-export type JudgeProgress = { username: string; display_name: string; role: "admin" | "judge"; completed: number; today_count: number; last_today_at: string | null };
+export type JudgeProgress = { username: string; display_name: string; role: "admin" | "judge"; completed: number; today_count: number };

@@ -11,11 +11,12 @@ export default async function DashboardPage() {
   if (!actor) redirect("/");
   const sql = db();
   const projects = sql.prepare(`SELECT p.id, p.name, CASE WHEN p.disqualified = 0 OR ? = 'admin' THEN p.project_url ELSE NULL END AS project_url, p.disqualified,
-  CASE WHEN EXISTS (SELECT 1 FROM scores s WHERE s.project_id = p.id)
+  CASE WHEN ? <> 'admin' THEN 0
+    WHEN EXISTS (SELECT 1 FROM scores s WHERE s.project_id = p.id)
      OR EXISTS (SELECT 1 FROM score_history h WHERE h.project_id = p.id)
      OR EXISTS (SELECT 1 FROM score_drafts d WHERE d.project_id = p.id)
     THEN 1 ELSE 0 END AS has_scoring_data
-  FROM projects p ORDER BY p.id`).all(actor.role).map(row => ({ ...row })) as unknown as Project[];
+  FROM projects p ORDER BY p.id`).all(actor.role, actor.role).map(row => ({ ...row })) as unknown as Project[];
   const own = sql.prepare(`SELECT project_id, category_1, category_2, category_3, reason, sub_scores
     FROM scores WHERE username = ? AND project_id IN (SELECT id FROM projects WHERE disqualified = 0)`).all(actor.username).map(row => ({ ...row })) as unknown as OwnScore[];
   const drafts = sql.prepare("SELECT project_id, sub_scores, reason FROM score_drafts WHERE username = ? AND project_id IN (SELECT id FROM projects WHERE disqualified = 0)").all(actor.username).map(row => ({ ...row })) as unknown as ScoreDraft[];
@@ -27,9 +28,8 @@ export default async function DashboardPage() {
   const progress = sql.prepare(`SELECT u.username, u.display_name, u.role,
     (SELECT COUNT(*) FROM scores s WHERE s.username = u.username AND s.project_id IN (SELECT id FROM projects WHERE disqualified = 0)) AS completed,
     (SELECT COUNT(DISTINCT h.project_id) FROM score_history h WHERE h.username = u.username AND h.project_id IN (SELECT id FROM projects WHERE disqualified = 0)
-      AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS today_count,
-    (SELECT MAX(h.changed_at) FROM score_history h WHERE h.username = u.username AND h.project_id IN (SELECT id FROM projects WHERE disqualified = 0)
-      AND date(h.changed_at, '+7 hours') = date('now', '+7 hours')) AS last_today_at
+      AND h.changed_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 hours', 'start of day', '-7 hours')
+      AND h.changed_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 hours', 'start of day', '+1 day', '-7 hours')) AS today_count
     FROM users u WHERE u.role IN ('judge', 'admin')
     ORDER BY u.display_name`).all().map(row => ({ ...row })) as unknown as JudgeProgress[];
   const reasonRows = sql.prepare(`SELECT project_id, reason FROM scores

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ScoringWindow } from "@/lib/scoring-window";
 
 export function useScoringWindow(initial: ScoringWindow) {
@@ -6,10 +6,13 @@ export function useScoringWindow(initial: ScoringWindow) {
   const [now, setNow] = useState(initial.serverNow);
 
   useEffect(() => {
+    setSchedule(initial);
+    setNow(initial.serverNow);
     const controller = new AbortController();
     let pending = false;
     async function sync() {
-      if (pending) return;
+      const pip = (window as Window & { documentPictureInPicture?: { window: Window | null } }).documentPictureInPicture;
+      if (pending || (document.hidden && !pip?.window)) return;
       pending = true;
       try {
         const response = await fetch("/api/score", { cache: "no-store", signal: controller.signal });
@@ -23,15 +26,18 @@ export function useScoringWindow(initial: ScoringWindow) {
       } catch { /* Keep counting from the last server time while offline. */ }
       finally { pending = false; }
     }
-    void sync();
+    // A scheduled deadline needs a fresh server clock after hydration.
+    if (!initial.locked && initial.closesAt !== null) void sync();
     const poll = window.setInterval(sync, 30000);
     window.addEventListener("focus", sync);
+    document.addEventListener("visibilitychange", sync);
     return () => {
       controller.abort();
       window.clearInterval(poll);
       window.removeEventListener("focus", sync);
+      document.removeEventListener("visibilitychange", sync);
     };
-  }, []);
+  }, [initial]);
 
   useEffect(() => {
     if (schedule.locked || schedule.closesAt === null) return;
@@ -49,6 +55,6 @@ export function useScoringWindow(initial: ScoringWindow) {
   const countdown = !isLocked && schedule.closesAt !== null
     ? [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n=>String(n).padStart(2,"0")).join(":")
     : null;
-  return { isLocked, countdown, closesAt: schedule.closesAt,
-    markClosed: () => setSchedule(previous => ({ ...previous, locked: true })) };
+  const markClosed = useCallback(() => setSchedule(previous => ({ ...previous, locked: true })), []);
+  return { isLocked, countdown, closesAt: schedule.closesAt, markClosed };
 }

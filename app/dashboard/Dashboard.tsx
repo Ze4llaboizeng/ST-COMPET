@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
 import { signOut } from "next-auth/react";
 import FloatingScoreSheet from "./FloatingScoreSheet";
@@ -135,37 +136,60 @@ function ProjectLink({ project }: { project: Project }) {
     aria-label={`เปิดผลงาน ${project.name} ในแท็บใหม่`}>เปิดผลงาน <ExternalLink size={14} aria-hidden="true"/></a>;
 }
 
-export default function Dashboard({ actor, projects, own, drafts, summary, progress, reasonSummaries, scoringWindow }: Props) {
+const WindowLabel = createContext("");
+function ScoringWindowLabel() {
+  return useContext(WindowLabel);
+}
+
+export default function Dashboard({ scoringWindow, ...props }: Props) {
+  const { isLocked, countdown, closesAt, markClosed } = useScoringWindow(scoringWindow);
+  const label = isLocked ? "ปิดรับคะแนนแล้ว" : countdown ? `เหลือ ${countdown}` : "เปิดรับคะแนน";
+  return <WindowLabel.Provider value={label}>
+    <DashboardContent {...props} isLocked={isLocked} closesAt={closesAt} markClosed={markClosed}/>
+  </WindowLabel.Provider>;
+}
+
+const DashboardContent = memo(function DashboardContent({ actor, projects, own, drafts, summary, progress, reasonSummaries, isLocked, closesAt, markClosed }:
+  Omit<Props, "scoringWindow"> & { isLocked: boolean; closesAt: number | null; markClosed: () => void }) {
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("board");
-  const [selected, setSelected] = useState(projects.find(p=>!p.disqualified)?.id || "");
-  const [scores, setScores] = useState<Record<string, string[][]>>(() => ({
-    ...Object.fromEntries(own.map(s => [s.project_id, restoredSubScores(s)])),
-    ...Object.fromEntries(drafts.map(d => [d.project_id, restoredDraft(d)]))
-  }));
-  const [reasons, setReasons] = useState<Record<string, string>>(() => ({
-    ...Object.fromEntries(own.map(s => [s.project_id, s.reason || ""])),
-    ...Object.fromEntries(drafts.map(d => [d.project_id, d.reason || ""]))
-  }));
+  const eligibleProjects = useMemo(() => projects.filter(p => !p.disqualified), [projects]);
+  const saved = useMemo(() => new Set(own.map(s => s.project_id)), [own]);
+  const [selectedId, setSelected] = useState(() => eligibleProjects.find(p => !saved.has(p.id))?.id ?? eligibleProjects[0]?.id);
+  const current = eligibleProjects.find(p => p.id === selectedId) ?? eligibleProjects[0];
+  const selected = current?.id ?? "";
+  const [edits, setEdits] = useState(new Map<string, { values: string[][]; reason: string; draftSaved: boolean }>());
+  const draftMap = useMemo(() => new Map(drafts.map(d => [d.project_id, d])), [drafts]);
+  const draft = draftMap.get(selected);
+  const submitted = own.find(s => s.project_id === selected);
+  const storedValues = useMemo(() => draft ? restoredDraft(draft) : submitted ? restoredSubScores(submitted) : blankSubScores(), [draft, submitted]);
+  const edit = edits.get(selected);
+  const values = edit?.values ?? storedValues;
+  const reason = edit?.reason ?? draft?.reason ?? submitted?.reason ?? "";
+  function updateEntry(nextValues: string[][], nextReason: string, draftSaved = false) {
+    setEdits(old => new Map(old).set(selected, { values: nextValues, reason: nextReason, draftSaved }));
+  }
+  function hasDraft(id: string) {
+    return edits.get(id)?.draftSaved ?? draftMap.has(id);
+  }
   const [showReasons, setShowReasons] = useState(false);
   const [reasonFilter, setReasonFilter] = useState<"all" | "with" | "without">("all");
-  const [saved, setSaved] = useState<string[]>(own.map(s => s.project_id));
-  const [draftSaved, setDraftSaved] = useState<string[]>(drafts.map(d => d.project_id));
   const [search, setSearch] = useState("");
   const [columnFilters, setColumnFilters] = useState<ReportFilters>({});
   const [reportSort, setReportSort] = useState<ReportSort | null>(null);
   const [openFilter, setOpenFilter] = useState<{ key: ReportColumn; anchor: HTMLElement } | null>(null);
   const closeFilter = useCallback(()=>setOpenFilter(null), []);
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const busy = sending || refreshing;
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
-  const { isLocked, countdown, closesAt, markClosed } = useScoringWindow(scoringWindow);
-  const windowLabel = isLocked ? "ปิดรับคะแนนแล้ว" : countdown ? `เหลือ ${countdown}` : "เปิดรับคะแนน";
   const [projectForm, setProjectForm] = useState({id: "", name: "", url: ""});
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [accountForm, setAccountForm] = useState({ username: "", displayName: "", password: "" });
   const editorHeading = useRef<HTMLHeadingElement>(null);
+  const editor = useRef<HTMLElement>(null);
   const projectIdInput = useRef<HTMLInputElement>(null);
 
-  const eligibleProjects = projects.filter(p=>!p.disqualified);
   const deletableProjects = projects.filter(p => !p.has_scoring_data);
   const allDeletableSelected = deletableProjects.length > 0 &&
     deletableProjects.every(p => selectedProjectIds.includes(p.id));
@@ -209,18 +233,16 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       {mobile&&column.label}{sorted&&<span aria-hidden="true">{reportSort?.direction==="asc"?"↑":"↓"}</span>}{active?<Filter size={14}/>:<ChevronDown size={14}/>}
     </button>;
   }
-  const current = eligibleProjects.find(p => p.id === selected);
-  const values = scores[selected] || blankSubScores();
   const parsedValues = values.map(group => group.map(v => v.trim() === "" ? NaN : Number(v)));
   const categoryTotals = parsedValues.map(group => group.reduce((sum, v) => sum + (Number.isInteger(v) && v >= 0 && v <= 10 ? v : 0), 0));
   const currentTotal = categoryTotals.reduce((sum, score) => sum + score, 0);
   const filledByCategory = parsedValues.map(group => group.filter(v => Number.isInteger(v) && v >= 0 && v <= 10).length);
   const filledCount = filledByCategory.reduce((sum, count) => sum + count, 0);
-  const oldScore = own.find(s => s.project_id === selected && !s.sub_scores);
-  const completed = saved.length;
+  const oldScore = submitted?.sub_scores ? undefined : submitted;
+  const completed = saved.size;
   const allFinished = progress.filter(j => j.completed >= eligibleProjects.length).length;
   const submittedToday = progress.filter(j => j.today_count > 0).length;
-  const nextProject = eligibleProjects.find(p => p.id !== selected && !saved.includes(p.id));
+  const nextProject = eligibleProjects.find(p => p.id !== selected && !saved.has(p.id));
   const judges = useMemo(() => {
     const order = ["Valtia", "Zeallll", "Gaiglom", "POPKO", "JUDGE"];
     return [...progress].sort((a,b) => {
@@ -247,20 +269,30 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
     if (!isValidDraftSubScores(values)) {
       setNotice({text:"คะแนนฉบับร่างต้องเป็นจำนวนเต็ม 0–10 หรือเว้นว่างเท่านั้น",bad:true}); return;
     }
-    if (await request("/api/score/draft", {projectId:selected,subScores:values,reason:reasons[selected] || ""})) {
-      setDraftSaved(old => old.includes(selected) ? old : [...old,selected]);
+    if (await request("/api/score/draft", {projectId:selected,subScores:values,reason})) {
+      updateEntry(values, reason, true);
       setNotice({text:"บันทึกฉบับร่างแล้ว กลับมาแก้ต่อภายหลังได้ และยังไม่ถูกนำไปรวมคะแนน"});
     }
   }
   async function save() {
     if (!isValidSubScores(parsedValues)) {
+      const invalid = Array.from(editor.current?.querySelectorAll<HTMLInputElement>("input[type=number]") ?? [])
+        .find(input => input.value === "" || !input.validity.valid);
+      const group = invalid?.closest("details");
+      if (group) group.open = true;
+      invalid?.focus();
       setNotice({text:"กรอกคะแนนให้ครบทั้ง 18 ข้อย่อย ข้อละจำนวนเต็ม 0 ถึง 10 คะแนน", bad:true}); return;
     }
-    if (await request("/api/score", {projectId:selected,subScores:parsedValues,reason:reasons[selected] || ""})) {
-      setSaved(s => s.includes(selected) ? s : [...s, selected]);
-      setDraftSaved(old => old.filter(id => id !== selected));
+    if (await request("/api/score", {projectId:selected,subScores:parsedValues,reason})) {
       setNotice({text:"บันทึกคะแนนเรียบร้อย สามารถกลับมาแก้ไขได้ก่อนปิดรับคะแนน"});
-      window.setTimeout(() => window.location.reload(), 700);
+      startTransition(() => {
+        router.refresh();
+        setEdits(old => {
+          const next = new Map(old);
+          next.delete(selected);
+          return next;
+        });
+      });
     }
   }
   async function deleteSelectedProjects() {
@@ -307,7 +339,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       <header className="topbar screen-only">
         <div className="mobile-brand"><MessagesSquare size={18}/> <span>ST-COMPET<small>ประกวด SillyTavern</small></span></div>
         <div className="top-title">การประกวดผลงาน SillyTavern</div>
-        <div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:countdown?<Clock3 size={14}/>:<span className="live-dot"/>}{windowLabel}</div>
+        <div className={"status-pill "+(isLocked?"status-locked":"status-open")}>{isLocked?<Lock size={14}/>:closesAt!==null?<Clock3 size={14}/>:<span className="live-dot"/>}<ScoringWindowLabel/></div>
         <button className="btn mobile-signout" type="button" aria-label="ออกจากระบบ" title="ออกจากระบบ" onClick={()=>signOut({callbackUrl:"/"})}><LogOut size={18}/></button>
       </header>
       <nav className="mobile-tabs screen-only" aria-label="เมนูหลัก">
@@ -349,20 +381,20 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
             {eligibleProjects.length>0&&<section className="panel project-list-panel"><div className="panel-head"><h2>เลือกผลงาน</h2><span>ส่งแล้ว {completed}/{eligibleProjects.length}</span></div>
               <div className="progress-track" aria-hidden="true"><div style={{width:`${completed/eligibleProjects.length*100}%`}}/></div>
               <select className="project-select" aria-label="เลือกผลงาน" value={selected} onChange={e=>selectProject(e.target.value)}>
-                {eligibleProjects.map(p=><option key={p.id} value={p.id}>{p.id} · {p.name}{draftSaved.includes(p.id)?" (ฉบับร่าง)":saved.includes(p.id)?" (ส่งแล้ว)":""}</option>)}
+                {eligibleProjects.map(p=><option key={p.id} value={p.id}>{p.id} · {p.name}{hasDraft(p.id)?" (ฉบับร่าง)":saved.has(p.id)?" (ส่งแล้ว)":""}</option>)}
               </select>
               <div className="project-list">{eligibleProjects.map(p=><button key={p.id} className={"project-option "+(selected===p.id?"selected":"")} aria-pressed={selected===p.id} onClick={()=>selectProject(p.id)}>
-                <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong></div>{draftSaved.includes(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.includes(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
+                <div className="project-code">{p.id}</div><div className="project-meta"><strong>{p.name}</strong></div>{hasDraft(p.id)?<span className="draft-chip">ฉบับร่าง</span>:saved.has(p.id)?<CheckCircle2 className="done-icon" size={18}/>:<ArrowRight size={16} className="arrow-icon"/>}
               </button>)}</div>
             </section>}
-            {current ? <FloatingScoreSheet projectName={current.name} timeLabel={countdown || isLocked ? windowLabel : null} projectLink={<ProjectLink project={current}/>}
+            {current ? <FloatingScoreSheet projectName={current.name} timeLabel={closesAt !== null || isLocked ? <ScoringWindowLabel/> : null} projectLink={<ProjectLink project={current}/>}
               heading={<div className="sheet-title">
                 <div className="inline-meta"><span className="tag">{current.id}</span>
-                  <span className={"entry-state "+(saved.includes(selected)&&!draftSaved.includes(selected)?"entry-done":"")}>{draftSaved.includes(selected)?"ฉบับร่าง":saved.includes(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span>
+                  <span className={"entry-state "+(saved.has(selected)&&!hasDraft(selected)?"entry-done":"")}>{hasDraft(selected)?"ฉบับร่าง":saved.has(selected)?"ส่งแล้ว":"รอลงคะแนน"}</span>
                 </div>
                 <h2 ref={editorHeading} tabIndex={-1}>{current.name}</h2>
               </div>}>
-            <section className="panel editor-panel">
+            <section className="panel editor-panel" ref={editor}>
               {oldScore&&<div className="rubric-legacy-note" role="note"><AlertCircle size={18}/> ผลงานนี้เคยให้คะแนนแบบรวมหมวดแล้ว ({oldScore.category_1} + {oldScore.category_2} + {oldScore.category_3} คะแนน) คะแนนเก่ายังเก็บไว้และถูกนำมารวมในคะแนนเต็ม 900 ตามยอดเดิม โดยไม่เปลี่ยนข้อมูล หากต้องการให้คะแนนตามเกณฑ์ย่อยใหม่จึงค่อยลงครบ 18 ข้อ</div>}
               <div className="rubric-progress"><strong>กรอกแล้ว {filledCount}/18 ข้อ</strong> <span>ข้อละ 0–10 คะแนน</span>
                 <progress value={filledCount} max={18} aria-label="ความคืบหน้าในการกรอกคะแนน"/>
@@ -383,8 +415,7 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                           onChange={e => {
                             const next = values.map(group => [...group]);
                             next[groupIndex][criterionIndex] = e.target.value;
-                            setScores(old => ({ ...old, [selected]: next }));
-                            setDraftSaved(old => old.filter(id => id !== selected));
+                            updateEntry(next, reason);
                           }}/>
                         <span>/ 10</span>
                       </div>
@@ -394,14 +425,14 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
                 </details>)}
               </div>
               <details className="collapse collapse-arrow judge-reason">
-                <summary className="collapse-title">เหตุผลประกอบ <span>{reasons[selected] ? "มีข้อความ" : "ไม่บังคับ"}</span></summary>
+                <summary className="collapse-title">เหตุผลประกอบ <span>{reason ? "มีข้อความ" : "ไม่บังคับ"}</span></summary>
                 <div className="collapse-content">
                 <textarea aria-label="เหตุผลประกอบการให้คะแนน" rows={4} maxLength={1000} disabled={isLocked||busy}
-                  value={reasons[selected] || ""} onChange={e=>{setReasons(old=>({...old,[selected]:e.target.value}));setDraftSaved(old=>old.filter(id=>id!==selected));}}/>
-                <div className="reason-help">{(reasons[selected] || "").length}/1,000 ตัวอักษร</div>
+                  value={reason} onChange={e=>updateEntry(values, e.target.value)}/>
+                <div className="reason-help">{reason.length}/1,000 ตัวอักษร</div>
                 </div>
               </details>
-              <div className="score-footer"><div><span>{filledCount<18?"คะแนนชั่วคราว":"คะแนนรวมของคุณ"}</span><strong>{currentTotal} <small>/ 180</small></strong></div><div className="score-actions"><button disabled={busy||isLocked} className="btn outline" onClick={saveDraft}>บันทึกฉบับร่าง</button><button disabled={busy||isLocked} className="btn primary" onClick={save}>{busy?"กำลังบันทึก…":saved.includes(selected)?"อัปเดตคะแนน":"ส่งคะแนนจริง"}</button></div></div>
+              <div className="score-footer"><div><span>{filledCount<18?"คะแนนชั่วคราว":"คะแนนรวมของคุณ"}</span><strong>{currentTotal} <small>/ 180</small></strong></div><div className="score-actions"><button disabled={busy||isLocked} className="btn outline" onClick={saveDraft}>บันทึกฉบับร่าง</button><button disabled={busy||isLocked} className="btn primary" onClick={save}>{busy?"กำลังบันทึก…":saved.has(selected)?"อัปเดตคะแนน":"ส่งคะแนนจริง"}</button></div></div>
               {feedback}
               {isLocked?<p className="hint"><Lock size={15}/> ปิดรับคะแนนแล้ว</p>:<p className="hint">รายงานใช้เฉพาะคะแนนที่ส่งจริง</p>}
               {nextProject&&<button className="next-link" onClick={e=>{
@@ -539,4 +570,4 @@ export default function Dashboard({ actor, projects, own, drafts, summary, progr
       </div>
     </main>
   </div>;
-}
+});
