@@ -31,7 +31,9 @@ export async function POST(req: Request) {
     sql.exec("BEGIN IMMEDIATE");
     try {
       if (readScoringWindow(sql).locked) throw new Error("LOCKED");
-      if (!sql.prepare("SELECT id FROM projects WHERE id = ?").get(projectId)) throw new Error("PROJECT_NOT_FOUND");
+      const project = sql.prepare("SELECT disqualified FROM projects WHERE id = ?").get(projectId);
+      if (!project) throw new Error("PROJECT_NOT_FOUND");
+      if (project.disqualified) throw new Error("DISQUALIFIED");
       sql.prepare(`INSERT INTO scores (username, project_id, category_1, category_2, category_3, reason, sub_scores)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (username, project_id) DO UPDATE SET
@@ -55,8 +57,8 @@ export async function POST(req: Request) {
   } catch (error) {
     const reason = error instanceof Error ? error.message : "";
     return NextResponse.json(
-      { error: reason === "LOCKED" ? "ปิดรับคะแนนแล้ว" : reason === "PROJECT_NOT_FOUND" ? "ไม่พบผลงาน" : "บันทึกไม่สำเร็จ" },
-      { status: reason === "LOCKED" ? 423 : 400 }
+      { error: reason === "LOCKED" ? "ปิดรับคะแนนแล้ว" : reason === "DISQUALIFIED" ? "ผลงานไม่ผ่านเงื่อนไข" : reason === "PROJECT_NOT_FOUND" ? "ไม่พบผลงาน" : "บันทึกไม่สำเร็จ" },
+      { status: reason === "LOCKED" ? 423 : reason === "DISQUALIFIED" ? 403 : 400 }
     );
   }
 }

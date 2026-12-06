@@ -31,7 +31,9 @@ export async function POST(req: Request) {
     sql.exec("BEGIN IMMEDIATE");
     try {
       if (readScoringWindow(sql).locked) throw new Error("LOCKED");
-      if (!sql.prepare("SELECT id FROM projects WHERE id = ?").get(projectId)) throw new Error("NOT_FOUND");
+      const project = sql.prepare("SELECT disqualified FROM projects WHERE id = ?").get(projectId);
+      if (!project) throw new Error("NOT_FOUND");
+      if (project.disqualified) throw new Error("DISQUALIFIED");
       // This intentionally writes only score_drafts, never scores or score_history.
       sql.prepare(`INSERT INTO score_drafts (username, project_id, sub_scores, reason)
         VALUES (?, ?, ?, ?)
@@ -48,8 +50,8 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     return NextResponse.json(
-      { error: message === "LOCKED" ? "ปิดรับคะแนนแล้ว" : message === "NOT_FOUND" ? "ไม่พบผลงาน" : "ไม่สามารถบันทึกฉบับร่างได้" },
-      { status: message === "LOCKED" ? 423 : message === "NOT_FOUND" ? 404 : 500 }
+      { error: message === "LOCKED" ? "ปิดรับคะแนนแล้ว" : message === "DISQUALIFIED" ? "ผลงานไม่ผ่านเงื่อนไข" : message === "NOT_FOUND" ? "ไม่พบผลงาน" : "ไม่สามารถบันทึกฉบับร่างได้" },
+      { status: message === "LOCKED" ? 423 : message === "DISQUALIFIED" ? 403 : message === "NOT_FOUND" ? 404 : 500 }
     );
   }
 }

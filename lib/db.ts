@@ -27,6 +27,9 @@ export function db(): DatabaseSync {
         }
       }
       const projectColumns = connection.prepare("PRAGMA table_info(projects)").all();
+      if (!projectColumns.some(col => col.name === "disqualified")) {
+        connection.exec("ALTER TABLE projects ADD COLUMN disqualified INTEGER NOT NULL DEFAULT 0 CHECK (disqualified IN (0, 1))");
+      }
       if (!projectColumns.some(col => col.name === "project_url")) {
         connection.exec("ALTER TABLE projects ADD COLUMN project_url TEXT");
         const legacyProjects = connection.prepare("SELECT id, group_name FROM projects").all() as { id: string; group_name: string }[];
@@ -50,7 +53,7 @@ export function db(): DatabaseSync {
   return client;
 }
 
-export type Project = { id: string; name: string; project_url: string | null; has_scoring_data: number };
+export type Project = { id: string; name: string; project_url: string | null; has_scoring_data: number; disqualified: number };
 export type ScoreDraft = { project_id: string; sub_scores: string; reason: string };
 export type OwnScore = { project_id: string; category_1: number; category_2: number; category_3: number; reason: string; sub_scores: string | null };
 export type Summary = { project_id: string; category_1: number | null; category_2: number | null; category_3: number | null; judge_count: number };

@@ -89,6 +89,13 @@ try {
   db.prepare("DELETE FROM score_drafts WHERE username = ? AND project_id = ?").run("zeallll", "A01");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_drafts").get().n, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores").get().n, 5);
+  // Disqualification is reversible and never deletes scores or history.
+  db.prepare("UPDATE projects SET disqualified = 1 WHERE id = 'A01'").run();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores WHERE project_id IN (SELECT id FROM projects WHERE disqualified = 0)").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scores WHERE project_id = 'A01'").get().n, 5);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM score_history").get().n, historyBefore);
+  db.prepare("UPDATE projects SET disqualified = 0 WHERE id = 'A01'").run();
+  assert.equal(db.prepare("SELECT SUM(category_1 + category_2 + category_3) AS n FROM scores WHERE project_id IN (SELECT id FROM projects WHERE disqualified = 0)").get().n, MAX_PANEL_TOTAL);
   // Bulk deletion must be all-or-nothing and preserve scores, history and drafts.
   assert.throws(() => deleteProjectsSafely(db, []), /กรุณาเลือก/);
   assert.throws(() => deleteProjectsSafely(db, ["A02", "A02"]), /กรุณาเลือก/);

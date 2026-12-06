@@ -28,6 +28,12 @@ export async function POST(req: Request) {
           .run(id, name, projectUrl, Number(body.url !== undefined));
         break;
       }
+      case "setDisqualified": {
+        if (typeof body.id !== "string" || typeof body.disqualified !== "boolean") throw new Error("ข้อมูลสถานะผลงานไม่ถูกต้อง");
+        const result = sql.prepare("UPDATE projects SET disqualified = ? WHERE id = ?").run(Number(body.disqualified), body.id);
+        if (!result.changes) throw new Error("ไม่พบผลงาน");
+        break;
+      }
       case "deleteProject": {
         deleteProjectsSafely(sql, [body.id]);
         break;

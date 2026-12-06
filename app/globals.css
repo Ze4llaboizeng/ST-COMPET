@@ -357,3 +357,11 @@ html,body{overflow-x:clip}
   .excel-filter-option{min-height:40px}
 }
 @media print{.excel-filter-trigger,.excel-filter-menu,.excel-mobile-filters{display:none!important}}
+
+/* Disqualified entries retain their identity but never display scores. */
+.eligibility-badge{display:inline-block;border-radius:6px;padding:5px 8px;background:var(--blue-soft);color:var(--ink);font-weight:600;font-size:11px;white-space:nowrap}
+.eligibility-badge.disqualified{background:#fce8e8;color:#8b3030}
+.score-table .disqualified-row td{background:#faf5f5;color:var(--muted)}
+.admin-project-items .eligibility-action{color:#8b3030;border:1px solid var(--line);border-radius:6px;padding:6px;white-space:nowrap}
+@media screen and (max-width:900px){.score-table .eligibility-cell{grid-column:1/-1}.admin-project-items .eligibility-action{min-height:44px}}
+@media print{.eligibility-badge.disqualified{color:#111;border:1px solid #999}}
